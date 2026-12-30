@@ -14,9 +14,10 @@ import (
 
 func handleAgentPrompt(w http.ResponseWriter, r *http.Request) {
 	var reqBody struct {
-		Serial string `json:"serial"`
-		Prompt string `json:"prompt"`
-		Speak  *bool  `json:"speak"`
+		Serial  string `json:"serial"`
+		Prompt  string `json:"prompt"`
+		Profile string `json:"profile"`
+		Speak   *bool  `json:"speak"`
 	}
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		if err := json.NewDecoder(r.Body).Decode(&reqBody); err != nil {
@@ -47,7 +48,10 @@ func handleAgentPrompt(w http.ResponseWriter, r *http.Request) {
 		speak = false
 	}
 
-	res, err := wirepod_ttr.RunAgentForRobot(r.Context(), nil, reqBody.Serial, reqBody.Prompt, true, speak)
+	if reqBody.Profile == "" {
+		reqBody.Profile = r.FormValue("profile")
+	}
+	res, err := wirepod_ttr.RunAgentForRobotWithProfile(r.Context(), nil, reqBody.Serial, reqBody.Prompt, reqBody.Profile, true, speak)
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -152,4 +156,68 @@ func handleSpeakTest(w http.ResponseWriter, r *http.Request) {
 		"voice":      cfg.Voice,
 		"latency_ms": time.Since(started).Milliseconds(),
 	})
+}
+
+func handleAgentConfig(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method == http.MethodPost {
+		var update wirepod_ttr.AgentRouterConfig
+		if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+			http.Error(w, "invalid json: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		updated, err := wirepod_ttr.SetAgentRouterConfig(update)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(updated)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(wirepod_ttr.GetAgentRouterConfig())
+}
+
+func handleAgentMemory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	serial := r.FormValue("serial")
+	if serial == "" {
+		info := vars.GetBotInfo()
+		if len(info.Robots) > 0 {
+			serial = info.Robots[0].Esn
+		}
+	}
+	switch r.Method {
+	case http.MethodPost:
+		var req struct {
+			Serial   string `json:"serial"`
+			Key      string `json:"key"`
+			Value    string `json:"value"`
+			Category string `json:"category"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid json: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if req.Serial != "" {
+			serial = req.Serial
+		}
+		fact, err := wirepod_ttr.RememberMemoryFact(serial, req.Key, req.Value, req.Category)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "saved", "fact": fact})
+	case http.MethodDelete:
+		key := r.FormValue("key")
+		removed, err := wirepod_ttr.ForgetMemoryFact(serial, key)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "removed": removed, "key": key})
+	default:
+		query := r.FormValue("q")
+		facts := wirepod_ttr.ListMemoryFacts(serial, query)
+		_ = json.NewEncoder(w).Encode(map[string]any{"serial": serial, "count": len(facts), "memories": facts})
+	}
 }

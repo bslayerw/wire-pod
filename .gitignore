@@ -43,3 +43,6 @@
 /whisper.cpp
 .DS_Store
 /chipper/openaiChats.json
+/chipper/agentRouter.json
+/chipper/agentMemory.json
+/chipper/ttsConfig.json

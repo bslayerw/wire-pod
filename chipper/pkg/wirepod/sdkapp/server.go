@@ -59,6 +59,14 @@ func SdkapiHandler(w http.ResponseWriter, r *http.Request) {
 		handleSpeakTest(w, r)
 		return
 	}
+	if r.URL.Path == "/api-sdk/agent_config" {
+		handleAgentConfig(w, r)
+		return
+	}
+	if r.URL.Path == "/api-sdk/agent_memory" {
+		handleAgentMemory(w, r)
+		return
+	}
 	robotObj, err := getRobot(r.FormValue("serial"))
 	if err != nil {
 		fmt.Fprint(w, "error: "+err.Error())

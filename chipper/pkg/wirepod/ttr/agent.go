@@ -33,11 +33,13 @@ type ToolCallRecord struct {
 
 // AgentResult captures the outcome of a single embodied agent run.
 type AgentResult struct {
-	ResponseText string           `json:"response_text"`
-	ToolCalls    []ToolCallRecord `json:"tool_calls,omitempty"`
-	Model        string           `json:"model"`
-	Turns        int              `json:"turns"`
-	LatencyMs    int64            `json:"latency_ms"`
+	ResponseText    string           `json:"response_text"`
+	ToolCalls       []ToolCallRecord `json:"tool_calls,omitempty"`
+	Model           string           `json:"model"`
+	Profile         string           `json:"profile,omitempty"`
+	ReasoningEffort string           `json:"reasoning_effort,omitempty"`
+	Turns           int              `json:"turns"`
+	LatencyMs       int64            `json:"latency_ms"`
 }
 
 func resolveAgentModel() string {
@@ -51,7 +53,7 @@ func resolveAgentModel() string {
 	return strings.TrimSpace(cfg.Model)
 }
 
-func buildAgentSystemPrompt(isKG bool) string {
+func buildAgentSystemPrompt(esn string, isKG bool) string {
 	base := strings.TrimSpace(vars.Config().Knowledge.OpenAIPrompt)
 	if base == "" {
 		base = defaultAgentPrompt
@@ -59,14 +61,17 @@ func buildAgentSystemPrompt(isKG bool) string {
 	var sb strings.Builder
 	sb.WriteString(base)
 	sb.WriteString("\n\n")
-	sb.WriteString("You are embodied on an Anki Vector robot running WireOS. User input comes from speech-to-text, so reply in plain spoken English (1 to 3 concise sentences). Never use markdown, bullet lists, emojis, or special symbols like & ^ * # @. Use your function tools whenever the user asks you to change eyes, play animations, move your head/lift/body, adjust volume, check battery/status, or trigger a behavior. Do not fabricate sensor or battery readings; call get_robot_status first.")
+	sb.WriteString("You are embodied on an Anki Vector robot running WireOS. User input comes from speech-to-text, so reply in plain spoken English (1 to 3 concise sentences). Never use markdown, bullet lists, emojis, or special symbols like & ^ * # @. Use your function tools whenever the user asks you to change eyes, play animations, move your head/lift/body, adjust volume, switch voice, check battery/status, trigger a behavior, or remember/forget persistent facts. Do not fabricate sensor or battery readings; call get_robot_status first.")
 	if isKG && vars.Config().Knowledge.SaveChat {
 		sb.WriteString(" You are in conversation mode; keep replies warm and concise.")
+	}
+	if memBlock := FormatMemoriesForPrompt(esn); memBlock != "" {
+		sb.WriteString(memBlock)
 	}
 	return sb.String()
 }
 
-// RunEmbodiedAgent executes a bounded OpenAI tool-calling loop against the given RobotController.
+// RunEmbodiedAgent executes a bounded OpenAI tool-calling loop using the default fast profile settings.
 func RunEmbodiedAgent(
 	ctx context.Context,
 	client *openai.Client,
@@ -77,8 +82,32 @@ func RunEmbodiedAgent(
 	ctrl RobotController,
 	tools []AgentTool,
 ) (AgentResult, error) {
+	return RunEmbodiedAgentWithProfile(ctx, client, model, ModelProfile{
+		Name:            "fast",
+		ReasoningEffort: "low",
+		Temperature:     0.7,
+		MaxTokens:       1024,
+	}, esn, prompt, isKG, ctrl, tools)
+}
+
+// RunEmbodiedAgentWithProfile executes a bounded OpenAI tool-calling loop with explicit profile settings.
+func RunEmbodiedAgentWithProfile(
+	ctx context.Context,
+	client *openai.Client,
+	model string,
+	profile ModelProfile,
+	esn string,
+	prompt string,
+	isKG bool,
+	ctrl RobotController,
+	tools []AgentTool,
+) (AgentResult, error) {
 	started := time.Now()
-	res := AgentResult{Model: model}
+	res := AgentResult{
+		Model:           model,
+		Profile:         profile.Name,
+		ReasoningEffort: profile.ReasoningEffort,
+	}
 
 	if strings.TrimSpace(prompt) == "" {
 		return res, errors.New("empty prompt")
@@ -97,7 +126,7 @@ func RunEmbodiedAgent(
 	messages := []openai.ChatCompletionMessage{
 		{
 			Role:    openai.ChatMessageRoleSystem,
-			Content: buildAgentSystemPrompt(isKG),
+			Content: buildAgentSystemPrompt(esn, isKG),
 		},
 	}
 	if vars.Config().Knowledge.SaveChat && esn != "" {
@@ -110,6 +139,15 @@ func RunEmbodiedAgent(
 	}
 	messages = append(messages, userMsg)
 
+	maxTokens := profile.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = 1024
+	}
+	temp := profile.Temperature
+	if temp <= 0 {
+		temp = 0.7
+	}
+
 	var finalText string
 	for turn := 1; turn <= agentMaxToolTurns+1; turn++ {
 		if ctx.Err() != nil {
@@ -121,9 +159,9 @@ func RunEmbodiedAgent(
 		req := openai.ChatCompletionRequest{
 			Model:               model,
 			Messages:            messages,
-			MaxCompletionTokens: 1024,
-			Temperature:         0.7,
-			ReasoningEffort:     "low",
+			MaxCompletionTokens: maxTokens,
+			Temperature:         temp,
+			ReasoningEffort:     profile.ReasoningEffort,
 		}
 		if turn <= agentMaxToolTurns && len(toolDefs) > 0 {
 			req.Tools = toolDefs
@@ -215,6 +253,11 @@ func shouldUseEmbodiedAgent() bool {
 
 // RunAgentForRobot runs the embodied agent end-to-end against a live robot (used by both voice & HTTP API).
 func RunAgentForRobot(parentCtx context.Context, req interface{}, esn, prompt string, isKG, speak bool) (AgentResult, error) {
+	return RunAgentForRobotWithProfile(parentCtx, req, esn, prompt, "", isKG, speak)
+}
+
+// RunAgentForRobotWithProfile runs the embodied agent with an optional explicit routing profile override.
+func RunAgentForRobotWithProfile(parentCtx context.Context, req interface{}, esn, prompt, profileOverride string, isKG, speak bool) (AgentResult, error) {
 	ctx, cancel := context.WithTimeout(parentCtx, agentTotalTimeout)
 	defer cancel()
 
@@ -226,11 +269,12 @@ func RunAgentForRobot(parentCtx context.Context, req interface{}, esn, prompt st
 		return AgentResult{}, err
 	}
 
-	client, err := newLLMClient("meta-llama/Llama-3-70b-chat-hf")
+	routerCfg := GetAgentRouterConfig()
+	profile := SelectModelProfile(routerCfg, prompt, profileOverride, false)
+	client, model, err := newClientForProfile(profile)
 	if err != nil {
 		return AgentResult{}, err
 	}
-	model := resolveAgentModel()
 	ctrl := NewVectorController(robot)
 	tools := DefaultAgentTools()
 
@@ -266,7 +310,7 @@ func RunAgentForRobot(parentCtx context.Context, req interface{}, esn, prompt st
 		}
 	}()
 
-	result, err := RunEmbodiedAgent(agentCtx, client, model, esn, prompt, isKG, ctrl, tools)
+	result, err := RunEmbodiedAgentWithProfile(agentCtx, client, model, profile, esn, prompt, isKG, ctrl, tools)
 	if err != nil {
 		logger.Println("Embodied agent error: " + err.Error())
 		if speak {
@@ -275,7 +319,7 @@ func RunAgentForRobot(parentCtx context.Context, req interface{}, esn, prompt st
 		return result, err
 	}
 
-	logger.LogUI(fmt.Sprintf("Agent (%s, %dms, %d tools) for %s: %s", result.Model, result.LatencyMs, len(result.ToolCalls), esn, result.ResponseText))
+	logger.LogUI(fmt.Sprintf("Agent [%s/%s] (%s, %dms, %d tools) for %s: %s", result.Profile, result.ReasoningEffort, result.Model, result.LatencyMs, len(result.ToolCalls), esn, result.ResponseText))
 
 	if speak && strings.TrimSpace(result.ResponseText) != "" && agentCtx.Err() == nil {
 		for _, sentence := range splitSpokenSentences(result.ResponseText) {

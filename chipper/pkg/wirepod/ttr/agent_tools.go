@@ -614,5 +614,108 @@ func DefaultAgentTools() []AgentTool {
 				}, nil
 			},
 		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "remember_fact",
+					Description: "Persistently remember a fact, name, or preference about your owner or environment across restarts.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"key": map[string]any{
+								"type":        "string",
+								"description": "Short snake_case key (e.g. owner_name, favorite_color, dog_name).",
+							},
+							"value": map[string]any{
+								"type":        "string",
+								"description": "The value or fact to remember.",
+							},
+							"category": map[string]any{
+								"type":        "string",
+								"enum":        []string{"user", "preference", "fact", "note"},
+								"description": "Category for organizing the memory.",
+							},
+						},
+						"required": []string{"key", "value"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Key      string `json:"key"`
+					Value    string `json:"value"`
+					Category string `json:"category"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				fact, err := RememberMemoryFact(ctrl.SerialNo(), args.Key, args.Value, args.Category)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"status": "saved", "fact": fact}, nil
+			},
+		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "recall_memories",
+					Description: "Search or list persistently remembered facts for this robot.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"query": map[string]any{
+								"type":        "string",
+								"description": "Optional keyword filter; omit or leave empty to list all saved memories.",
+							},
+						},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Query string `json:"query"`
+				}
+				if strings.TrimSpace(rawArgs) != "" {
+					_ = json.Unmarshal([]byte(rawArgs), &args)
+				}
+				facts := ListMemoryFacts(ctrl.SerialNo(), args.Query)
+				return map[string]any{"count": len(facts), "memories": facts}, nil
+			},
+		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "forget_fact",
+					Description: "Delete a previously saved persistent memory by key.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"key": map[string]any{
+								"type":        "string",
+								"description": "Memory key to forget (e.g. favorite_color).",
+							},
+						},
+						"required": []string{"key"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Key string `json:"key"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				removed, err := ForgetMemoryFact(ctrl.SerialNo(), args.Key)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"status": "ok", "removed": removed, "key": normalizeMemoryKey(args.Key)}, nil
+			},
+		},
 	}
 }
