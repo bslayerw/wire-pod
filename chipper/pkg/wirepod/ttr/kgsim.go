@@ -289,6 +289,10 @@ func loopAnimation(ctx context.Context, robot *vector.Vector, animation string, 
 }
 
 func StreamingKGSim(req interface{}, esn string, transcribedText string, isKG bool) (string, error) {
+	if shouldUseEmbodiedAgent() {
+		res, err := RunAgentForRobot(context.Background(), req, esn, transcribedText, isKG, true)
+		return res.ResponseText, err
+	}
 	start := make(chan bool)
 	stop := make(chan bool, 1)
 	ctx, cancel := context.WithCancel(context.Background())

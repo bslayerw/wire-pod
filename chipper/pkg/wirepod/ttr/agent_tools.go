@@ -1,0 +1,567 @@
+package wirepod_ttr
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/fforchino/vector-go-sdk/pkg/vector"
+	"github.com/fforchino/vector-go-sdk/pkg/vectorpb"
+	"github.com/kercre123/wire-pod/chipper/pkg/logger"
+	"github.com/sashabaranov/go-openai"
+)
+
+// RobotStatusInfo summarizes live robot telemetry returned to the LLM.
+type RobotStatusInfo struct {
+	BatteryLevel      int32    `json:"battery_level_enum"`
+	BatteryLevelLabel string   `json:"battery_status"`
+	BatteryVolts      float32  `json:"battery_volts"`
+	IsCharging        bool     `json:"is_charging"`
+	OnCharger         bool     `json:"is_on_charger"`
+	OSVersion         string   `json:"os_version,omitempty"`
+	EnrolledFaces     []string `json:"enrolled_faces,omitempty"`
+}
+
+func batteryLevelLabel(level vectorpb.BatteryLevel) string {
+	switch level {
+	case vectorpb.BatteryLevel_BATTERY_LEVEL_FULL:
+		return "full"
+	case vectorpb.BatteryLevel_BATTERY_LEVEL_NOMINAL:
+		return "normal"
+	case vectorpb.BatteryLevel_BATTERY_LEVEL_LOW:
+		return "low"
+	default:
+		return "unknown"
+	}
+}
+
+// RobotController abstracts Vector SDK operations so embodied tools are unit-testable.
+type RobotController interface {
+	SerialNo() string
+	UpdateSettings(ctx context.Context, settings map[string]any) error
+	PlayAnimation(ctx context.Context, animName string) error
+	SetHeadAngle(ctx context.Context, angleRad float32) error
+	SetLiftHeight(ctx context.Context, heightMm float32) error
+	DriveStraight(ctx context.Context, distMm float32, speedMmps float32) error
+	TurnInPlace(ctx context.Context, angleRad float32, speedRadPerSec float32) error
+	GetStatus(ctx context.Context) (RobotStatusInfo, error)
+	AppIntent(ctx context.Context, intent string) error
+	SayText(ctx context.Context, text string) error
+}
+
+// VectorController is the live RobotController backed by a Vector gRPC/HTTPS connection.
+type VectorController struct {
+	Robot      *vector.Vector
+	HTTPClient *http.Client
+}
+
+func NewVectorController(robot *vector.Vector) *VectorController {
+	return &VectorController{
+		Robot: robot,
+		HTTPClient: &http.Client{
+			Timeout: 8 * time.Second,
+			Transport: &http.Transport{
+				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+			},
+		},
+	}
+}
+
+func (v *VectorController) SerialNo() string {
+	return v.Robot.Cfg.SerialNo
+}
+
+func (v *VectorController) UpdateSettings(ctx context.Context, settings map[string]any) error {
+	body, err := json.Marshal(map[string]any{
+		"update_settings": true,
+		"settings":        settings,
+	})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+v.Robot.Cfg.Target+"/v1/update_settings", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+v.Robot.Cfg.Token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := v.HTTPClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("update_settings HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func (v *VectorController) PlayAnimation(ctx context.Context, animName string) error {
+	_, err := v.Robot.Conn.PlayAnimation(ctx, &vectorpb.PlayAnimationRequest{
+		Animation: &vectorpb.Animation{Name: animName},
+		Loops:     1,
+	})
+	return err
+}
+
+func (v *VectorController) SetHeadAngle(ctx context.Context, angleRad float32) error {
+	_, err := v.Robot.Conn.SetHeadAngle(ctx, &vectorpb.SetHeadAngleRequest{
+		AngleRad:          angleRad,
+		MaxSpeedRadPerSec: 10.0,
+		AccelRadPerSec2:   10.0,
+		IdTag:             2001,
+	})
+	return err
+}
+
+func (v *VectorController) SetLiftHeight(ctx context.Context, heightMm float32) error {
+	_, err := v.Robot.Conn.SetLiftHeight(ctx, &vectorpb.SetLiftHeightRequest{
+		HeightMm:          heightMm,
+		MaxSpeedRadPerSec: 10.0,
+		AccelRadPerSec2:   10.0,
+		IdTag:             2002,
+	})
+	return err
+}
+
+func (v *VectorController) DriveStraight(ctx context.Context, distMm float32, speedMmps float32) error {
+	_, err := v.Robot.Conn.DriveStraight(ctx, &vectorpb.DriveStraightRequest{
+		DistMm:              distMm,
+		SpeedMmps:           speedMmps,
+		ShouldPlayAnimation: true,
+		IdTag:               2003,
+	})
+	return err
+}
+
+func (v *VectorController) TurnInPlace(ctx context.Context, angleRad float32, speedRadPerSec float32) error {
+	_, err := v.Robot.Conn.TurnInPlace(ctx, &vectorpb.TurnInPlaceRequest{
+		AngleRad:        angleRad,
+		SpeedRadPerSec:  speedRadPerSec,
+		AccelRadPerSec2: 5.0,
+		IdTag:           2004,
+	})
+	return err
+}
+
+func (v *VectorController) GetStatus(ctx context.Context) (RobotStatusInfo, error) {
+	bs, err := v.Robot.Conn.BatteryState(ctx, &vectorpb.BatteryStateRequest{})
+	if err != nil {
+		return RobotStatusInfo{}, err
+	}
+	info := RobotStatusInfo{
+		BatteryLevel:      int32(bs.BatteryLevel),
+		BatteryLevelLabel: batteryLevelLabel(bs.BatteryLevel),
+		BatteryVolts:      bs.BatteryVolts,
+		IsCharging:        bs.IsCharging,
+		OnCharger:         bs.IsOnChargerPlatform,
+	}
+	if vs, err := v.Robot.Conn.VersionState(ctx, &vectorpb.VersionStateRequest{}); err == nil && vs != nil {
+		info.OSVersion = vs.OsVersion
+	}
+	if faces, err := v.Robot.Conn.RequestEnrolledNames(ctx, &vectorpb.RequestEnrolledNamesRequest{}); err == nil && faces != nil {
+		for _, f := range faces.Faces {
+			if strings.TrimSpace(f.Name) != "" {
+				info.EnrolledFaces = append(info.EnrolledFaces, f.Name)
+			}
+		}
+	}
+	return info, nil
+}
+
+func (v *VectorController) AppIntent(ctx context.Context, intent string) error {
+	_, err := v.Robot.Conn.AppIntent(ctx, &vectorpb.AppIntentRequest{
+		Intent: intent,
+	})
+	return err
+}
+
+func (v *VectorController) SayText(ctx context.Context, text string) error {
+	clean := strings.TrimSpace(removeSpecialCharacters(text))
+	if clean == "" {
+		return nil
+	}
+	return DoSayText(clean, v.Robot)
+}
+
+// AgentTool binds an OpenAI tool schema to a robot execution handler.
+type AgentTool struct {
+	Definition openai.Tool
+	Execute    func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error)
+}
+
+var eyeColorPresets = map[string]int{
+	"teal":    0,
+	"orange":  1,
+	"yellow":  2,
+	"lime":    3,
+	"azure":   4,
+	"blue":    4,
+	"purple":  5,
+	"green":   6,
+	"rainbow": 7,
+	"red":     8,
+}
+
+var agentAnimationMap = map[string]string{
+	"happy":        "anim_onboarding_reacttoface_happy_01",
+	"very_happy":   "anim_blackjack_victorwin_01",
+	"sad":          "anim_feedback_meanwords_01",
+	"angry":        "anim_rtpickup_loop_10",
+	"frustrated":   "anim_feedback_shutup_01",
+	"darting_eyes": "anim_observing_self_absorbed_01",
+	"confused":     "anim_meetvictor_lookface_timeout_01",
+	"thinking":     "anim_explorer_scan_short_04",
+	"celebrate":    "anim_pounce_success_03",
+	"love":         "anim_feedback_iloveyou_02",
+	"fistbump":     "anim_fistbump_success_01",
+	"dance":        "anim_dancebeat_eyecontact_01",
+	"sleepy":       "anim_gotosleep_getin_01",
+	"surprised":    "anim_reacttoobstacle_01",
+}
+
+var safeAppIntents = map[string]string{
+	"explore":       "explore_start",
+	"go_home":       "system_charger",
+	"sleep":         "system_sleep",
+	"fistbump":      "play_fistbump",
+	"pop_a_wheelie": "play_popawheelie",
+	"roll_cube":     "play_rollcube",
+	"dance":         "imperative_dance",
+	"take_photo":    "photo_take_extend",
+}
+
+func clampFloat(v, minV, maxV float64) float64 {
+	if v < minV {
+		return minV
+	}
+	if v > maxV {
+		return maxV
+	}
+	return v
+}
+
+// DefaultAgentTools returns the embodied Vector tool registry.
+func DefaultAgentTools() []AgentTool {
+	return []AgentTool{
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "set_eye_color",
+					Description: "Change Vector's eye color using a named preset (including WireOS rainbow and red) or custom hue/saturation.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"color": map[string]any{
+								"type":        "string",
+								"enum":        []string{"teal", "orange", "yellow", "lime", "azure", "blue", "purple", "green", "rainbow", "red"},
+								"description": "Named eye color preset.",
+							},
+							"hue": map[string]any{
+								"type":        "number",
+								"description": "Optional custom hue from 0.0 to 1.0 (overrides color when provided with saturation).",
+							},
+							"saturation": map[string]any{
+								"type":        "number",
+								"description": "Optional custom saturation from 0.0 to 1.0.",
+							},
+						},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Color      string   `json:"color"`
+					Hue        *float64 `json:"hue"`
+					Saturation *float64 `json:"saturation"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				if args.Hue != nil && args.Saturation != nil {
+					h := clampFloat(*args.Hue, 0, 1)
+					s := clampFloat(*args.Saturation, 0, 1)
+					err := ctrl.UpdateSettings(ctx, map[string]any{
+						"custom_eye_color": map[string]any{
+							"enabled":    true,
+							"hue":        h,
+							"saturation": s,
+						},
+					})
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"status": "ok", "mode": "custom", "hue": h, "saturation": s}, nil
+				}
+				key := strings.ToLower(strings.TrimSpace(args.Color))
+				code, ok := eyeColorPresets[key]
+				if !ok {
+					return nil, fmt.Errorf("unknown eye color %q", args.Color)
+				}
+				err := ctrl.UpdateSettings(ctx, map[string]any{
+					"custom_eye_color": map[string]any{"enabled": false},
+					"eye_color":        code,
+				})
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"status": "ok", "color": key, "eye_color_code": code}, nil
+			},
+		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "play_animation",
+					Description: "Play an expressive animation on Vector to physically convey emotion or reaction.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"emotion": map[string]any{
+								"type": "string",
+								"enum": []string{"happy", "very_happy", "sad", "angry", "frustrated", "darting_eyes", "confused", "thinking", "celebrate", "love", "fistbump", "dance", "sleepy", "surprised"},
+							},
+						},
+						"required": []string{"emotion"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Emotion string `json:"emotion"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				key := strings.ToLower(strings.TrimSpace(args.Emotion))
+				animName, ok := agentAnimationMap[key]
+				if !ok {
+					return nil, fmt.Errorf("unknown emotion %q", args.Emotion)
+				}
+				if err := ctrl.PlayAnimation(ctx, animName); err != nil {
+					return nil, err
+				}
+				return map[string]any{"status": "ok", "emotion": key, "animation": animName}, nil
+			},
+		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "move_head",
+					Description: "Tilt Vector's head to a specific angle in degrees (-22 looking down to +45 looking up).",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"angle_degrees": map[string]any{
+								"type":        "number",
+								"description": "Target head angle in degrees (-22 to 45).",
+							},
+						},
+						"required": []string{"angle_degrees"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					AngleDegrees float64 `json:"angle_degrees"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				deg := clampFloat(args.AngleDegrees, -22, 45)
+				rad := float32(deg * math.Pi / 180.0)
+				if err := ctrl.SetHeadAngle(ctx, rad); err != nil {
+					return nil, err
+				}
+				return map[string]any{"status": "ok", "angle_degrees": deg}, nil
+			},
+		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "move_lift",
+					Description: "Raise or lower Vector's forklift arms (0.0 = fully lowered, 1.0 = fully raised).",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"height": map[string]any{
+								"type":        "number",
+								"description": "Lift height from 0.0 (down) to 1.0 (up).",
+							},
+						},
+						"required": []string{"height"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Height float64 `json:"height"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				h := clampFloat(args.Height, 0.0, 1.0)
+				heightMm := float32(32.0 + h*(92.0-32.0))
+				if err := ctrl.SetLiftHeight(ctx, heightMm); err != nil {
+					return nil, err
+				}
+				return map[string]any{"status": "ok", "height": h, "height_mm": heightMm}, nil
+			},
+		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "drive_body",
+					Description: "Safely drive Vector a short distance forward/backward (-150 to 150 mm) and/or turn in place (-180 to 180 degrees; positive turns left). Refuses if Vector is currently on his charger.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"forward_mm": map[string]any{
+								"type":        "number",
+								"description": "Distance to drive in millimeters (-150 to 150).",
+							},
+							"turn_degrees": map[string]any{
+								"type":        "number",
+								"description": "Angle to turn in place in degrees (-180 to 180, positive = left).",
+							},
+						},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					ForwardMm   float64 `json:"forward_mm"`
+					TurnDegrees float64 `json:"turn_degrees"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				status, err := ctrl.GetStatus(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("cannot verify charger state before driving: %w", err)
+				}
+				if status.OnCharger {
+					return map[string]any{
+						"status": "refused",
+						"reason": "Vector is currently on his charger platform; refusing wheel motion for safety.",
+					}, nil
+				}
+				dist := clampFloat(args.ForwardMm, -150, 150)
+				deg := clampFloat(args.TurnDegrees, -180, 180)
+				if math.Abs(deg) >= 2.0 {
+					rad := float32(deg * math.Pi / 180.0)
+					if err := ctrl.TurnInPlace(ctx, rad, 1.5); err != nil {
+						return nil, err
+					}
+				}
+				if math.Abs(dist) >= 5.0 {
+					if err := ctrl.DriveStraight(ctx, float32(dist), 100.0); err != nil {
+						return nil, err
+					}
+				}
+				return map[string]any{"status": "ok", "forward_mm": dist, "turn_degrees": deg}, nil
+			},
+		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "get_robot_status",
+					Description: "Get Vector's live battery level, voltage, charging/charger state, OS version, and enrolled faces.",
+					Parameters: map[string]any{
+						"type":       "object",
+						"properties": map[string]any{},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				return ctrl.GetStatus(ctx)
+			},
+		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "set_volume",
+					Description: "Set Vector's speaker volume from 1 (very quiet) to 5 (loud).",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"level": map[string]any{
+								"type":        "integer",
+								"description": "Volume level from 1 (low) to 5 (high).",
+							},
+						},
+						"required": []string{"level"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Level int `json:"level"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				lvl := args.Level
+				if lvl < 1 {
+					lvl = 1
+				}
+				if lvl > 5 {
+					lvl = 5
+				}
+				if err := ctrl.UpdateSettings(ctx, map[string]any{"master_volume": lvl}); err != nil {
+					return nil, err
+				}
+				return map[string]any{"status": "ok", "volume_level": lvl}, nil
+			},
+		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "trigger_behavior",
+					Description: "Trigger one of Vector's built-in autonomous behaviors.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"behavior": map[string]any{
+								"type": "string",
+								"enum": []string{"explore", "go_home", "sleep", "fistbump", "pop_a_wheelie", "roll_cube", "dance", "take_photo"},
+							},
+						},
+						"required": []string{"behavior"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Behavior string `json:"behavior"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				key := strings.ToLower(strings.TrimSpace(args.Behavior))
+				intent, ok := safeAppIntents[key]
+				if !ok {
+					return nil, fmt.Errorf("unknown behavior %q", args.Behavior)
+				}
+				logger.Println("Agent triggering built-in behavior intent: " + intent)
+				if err := ctrl.AppIntent(ctx, intent); err != nil {
+					return nil, err
+				}
+				return map[string]any{"status": "ok", "behavior": key, "intent": intent}, nil
+			},
+		},
+	}
+}
