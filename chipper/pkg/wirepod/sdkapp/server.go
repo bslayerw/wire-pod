@@ -83,6 +83,22 @@ func SdkapiHandler(w http.ResponseWriter, r *http.Request) {
 		handleModsConsoleVar(w, r)
 		return
 	}
+	if r.URL.Path == "/api-sdk/ha_config" {
+		handleHAConfig(w, r)
+		return
+	}
+	if r.URL.Path == "/api-sdk/ha_entities" {
+		handleHAEntities(w, r)
+		return
+	}
+	if r.URL.Path == "/api-sdk/ha_service" {
+		handleHAService(w, r)
+		return
+	}
+	if r.URL.Path == "/api-sdk/ha_webhook" {
+		handleHAWebhook(w, r)
+		return
+	}
 	robotObj, err := getRobot(r.FormValue("serial"))
 	if err != nil {
 		fmt.Fprint(w, "error: "+err.Error())

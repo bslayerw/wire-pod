@@ -988,5 +988,117 @@ func DefaultAgentTools() []AgentTool {
 				return map[string]any{"status": "queued", "action": args.Action, "func": funcName}, nil
 			},
 		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "ha_list_devices",
+					Description: "List or search smart-home devices in Home Assistant (lights, switches, roller shades/covers, vacuums, TVs, scenes, sensors) along with their current state. Always call this before controlling a home device if you don't know its exact entity_id.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"domain": map[string]any{
+								"type":        "string",
+								"description": "Optional HA domain filter: light, switch, cover, vacuum, media_player, climate, scene, sensor, or 'all'.",
+							},
+							"query": map[string]any{
+								"type":        "string",
+								"description": "Optional case-insensitive name/keyword filter (e.g. 'lamp', 'shade', 'roborock', 'tv').",
+							},
+						},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Domain string `json:"domain"`
+					Query  string `json:"query"`
+				}
+				if strings.TrimSpace(rawArgs) != "" {
+					_ = json.Unmarshal([]byte(rawArgs), &args)
+				}
+				entities, err := HAListEntities(ctx, args.Domain, args.Query, 35)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"count": len(entities), "entities": entities}, nil
+			},
+		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "ha_get_state",
+					Description: "Get the current state and key attributes (brightness, shade position, battery, temperature) of a specific Home Assistant entity_id.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"entity_id": map[string]any{
+								"type":        "string",
+								"description": "Exact Home Assistant entity_id (e.g. 'light.rgbicww_floor_lamp_1a62' or 'cover.roller_shade_f9df').",
+							},
+						},
+						"required": []string{"entity_id"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					EntityID string `json:"entity_id"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				return HAGetState(ctx, args.EntityID)
+			},
+		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "ha_control_device",
+					Description: "Control a smart-home device in Home Assistant: turn lights/switches/TV on/off/toggle, open/close/stop/set_position on roller shades/covers, start/pause/return_to_base on vacuums, or activate scenes.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"entity_id": map[string]any{
+								"type":        "string",
+								"description": "Exact Home Assistant entity_id (call ha_list_devices first if unsure).",
+							},
+							"action": map[string]any{
+								"type":        "string",
+								"enum":        []string{"turn_on", "turn_off", "toggle", "open", "close", "stop", "set_position", "start", "pause", "return_to_base"},
+								"description": "Action to perform on the device.",
+							},
+							"position": map[string]any{
+								"type":        "integer",
+								"description": "Optional cover/shade position percentage (0=closed, 100=open) when action is 'set_position'.",
+							},
+							"brightness_pct": map[string]any{
+								"type":        "integer",
+								"description": "Optional light brightness percentage (0-100) when turning on a light.",
+							},
+						},
+						"required": []string{"entity_id", "action"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					EntityID      string `json:"entity_id"`
+					Action        string `json:"action"`
+					Position      *int   `json:"position"`
+					BrightnessPct *int   `json:"brightness_pct"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				dom, svc, data, err := ResolveHAAction(args.EntityID, args.Action, args.Position, args.BrightnessPct)
+				if err != nil {
+					return nil, err
+				}
+				return HACallService(ctx, dom, svc, args.EntityID, data)
+			},
+		},
 	}
 }

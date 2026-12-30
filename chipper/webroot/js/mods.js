@@ -83,6 +83,14 @@
 
       $("tTriggers").textContent = d.has_custom_triggers ? "LOADED" : "NOT DEPLOYED";
       $("tTriggers").className = `pill-val ${d.has_custom_triggers ? "ok" : "warn"}`;
+      if (d.home_assistant) {
+        $("tHA").textContent = d.home_assistant.configured ? "CONNECTED" : "NEEDS TOKEN";
+        $("tHA").className = `pill-val ${d.home_assistant.configured ? "ok" : "warn"}`;
+        if (d.home_assistant.url && document.activeElement !== $("haURL")) {
+          $("haURL").value = d.home_assistant.url;
+          $("linkHA").href = d.home_assistant.url;
+        }
+      }
       $("tMemories").textContent = `${d.memory_count ?? 0} facts`;
 
       const cv = d.consolevars || {};
@@ -348,7 +356,109 @@
     }
   });
 
+  async function loadHAEntities() {
+    try {
+      const cfg = await api("/api-sdk/ha_config");
+      if (cfg.url && document.activeElement !== $("haURL")) {
+        $("haURL").value = cfg.url;
+        $("linkHA").href = cfg.url;
+      }
+      if (!cfg.configured) {
+        $("tHA").textContent = "NEEDS TOKEN";
+        $("tHA").className = "pill-val warn";
+        $("haEntities").innerHTML = `<div class="muted">Paste a Home Assistant Long-Lived Access Token above (Profile → Security → Long-Lived Access Tokens in HA) and click Save &amp; Test.</div>`;
+        return;
+      }
+      const d = await api("/api-sdk/ha_entities");
+      const list = d.entities || [];
+      $("tHA").textContent = `${list.length} devices`;
+      $("tHA").className = "pill-val ok";
+      if (list.length === 0) {
+        $("haEntities").innerHTML = `<div class="muted">Connected to Home Assistant, no controllable devices found yet.</div>`;
+        return;
+      }
+      $("haEntities").innerHTML = list.map((e) => {
+        let btns = "";
+        if (e.domain === "cover") {
+          btns = `<button class="btn btn-sm" data-ha-act="open" data-ha-id="${escapeHtml(e.entity_id)}">Open</button>
+                  <button class="btn btn-sm" data-ha-act="close" data-ha-id="${escapeHtml(e.entity_id)}">Close</button>
+                  <button class="btn btn-sm" data-ha-act="stop" data-ha-id="${escapeHtml(e.entity_id)}">Stop</button>`;
+        } else if (e.domain === "vacuum") {
+          btns = `<button class="btn btn-sm btn-primary" data-ha-act="start" data-ha-id="${escapeHtml(e.entity_id)}">Start</button>
+                  <button class="btn btn-sm" data-ha-act="return_to_base" data-ha-id="${escapeHtml(e.entity_id)}">Dock</button>`;
+        } else {
+          btns = `<button class="btn btn-sm btn-primary" data-ha-act="turn_on" data-ha-id="${escapeHtml(e.entity_id)}">On</button>
+                  <button class="btn btn-sm" data-ha-act="turn_off" data-ha-id="${escapeHtml(e.entity_id)}">Off</button>
+                  <button class="btn btn-sm" data-ha-act="toggle" data-ha-id="${escapeHtml(e.entity_id)}">Toggle</button>`;
+        }
+        return `<div class="ha-tile">
+          <div class="ha-tile-head">
+            <div class="ha-tile-name" title="${escapeHtml(e.friendly_name || e.entity_id)}">${escapeHtml(e.friendly_name || e.entity_id)}</div>
+            <div class="ha-tile-state">${escapeHtml(e.state)}</div>
+          </div>
+          <div class="ha-tile-id">${escapeHtml(e.entity_id)}</div>
+          <div class="btn-row">${btns}</div>
+        </div>`;
+      }).join("");
+      $("haEntities").querySelectorAll("[data-ha-act]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const entity_id = btn.getAttribute("data-ha-id");
+          const action = btn.getAttribute("data-ha-act");
+          setStatus("haStatus", `Calling ${action} on ${entity_id}…`);
+          try {
+            await api("/api-sdk/ha_service", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ entity_id, action }),
+            });
+            setStatus("haStatus", `OK: ${action} → ${entity_id}`);
+            setTimeout(loadHAEntities, 800);
+          } catch (err) {
+            setStatus("haStatus", `Error: ${err.message}`, true);
+          }
+        });
+      });
+    } catch (err) {
+      setStatus("haStatus", `HA error: ${err.message}`, true);
+    }
+  }
+
+  $("btnRefreshHA").addEventListener("click", loadHAEntities);
+  $("btnSaveHA").addEventListener("click", async () => {
+    setStatus("haStatus", "Saving & testing Home Assistant connection…");
+    try {
+      const res = await api("/api-sdk/ha_config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: $("haURL").value.trim(), token: $("haToken").value.trim() }),
+      });
+      $("haToken").value = "";
+      if (res.connection_error) {
+        setStatus("haStatus", `Saved, but connection failed: ${res.connection_error}`, true);
+      } else {
+        setStatus("haStatus", `Connected! (${res.connection?.controllable_entities ?? 0} controllable devices found)`);
+        loadHAEntities();
+      }
+      loadOverview();
+    } catch (err) {
+      setStatus("haStatus", `Error: ${err.message}`, true);
+    }
+  });
+  $("btnTestWebhook").addEventListener("click", async () => {
+    setStatus("haStatus", "Sending test HA → Vector alert webhook…");
+    try {
+      const res = await api("/api-sdk/ha_webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ serial: activeSerial, action: "alert", level: 0, message: "Home Assistant webhook connected!" }),
+      });
+      setStatus("haStatus", `Webhook OK: ${res.robot_response || res.action}`);
+    } catch (err) {
+      setStatus("haStatus", `Webhook error: ${err.message}`, true);
+    }
+  });
+
   // Initial load + periodic refresh
-  loadOverview().then(loadMemories);
+  loadOverview().then(() => { loadMemories(); loadHAEntities(); });
   setInterval(loadOverview, 12000);
 })();

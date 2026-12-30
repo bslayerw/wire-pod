@@ -32,6 +32,7 @@
     <div class="pill"><span class="pill-label">Whisper Metal</span><span class="pill-val" id="tWhisper">—</span></div>
     <div class="pill"><span class="pill-label">TTS Voice</span><span class="pill-val" id="tVoice">—</span></div>
     <div class="pill"><span class="pill-label">C++ Triggers</span><span class="pill-val" id="tTriggers">—</span></div>
+    <div class="pill"><span class="pill-label">Home Assistant</span><span class="pill-val" id="tHA">—</span></div>
     <div class="pill"><span class="pill-label">Memories</span><span class="pill-val" id="tMemories">—</span></div>
   </section>
 
@@ -198,6 +199,35 @@
       <hr class="sep" />
       <div class="subhead">Active Model Routing Profiles</div>
       <div class="profile-list" id="profileList"></div>
+    </section>
+
+    <!-- 7. Smart Home (Home Assistant) -->
+    <section class="card card-wide">
+      <div class="card-head">
+        <h2><i class="fa-solid fa-house-signal"></i> Smart Home (Home Assistant)</h2>
+        <div class="inline-controls">
+          <a class="chip-link" id="linkHA" href="http://homeass.home.arpa" target="_blank"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open HA</a>
+          <button class="btn btn-sm" id="btnRefreshHA"><i class="fa-solid fa-rotate"></i> Reload Devices</button>
+        </div>
+      </div>
+      <div class="split-2">
+        <div class="field">
+          <label for="haURL">Home Assistant URL</label>
+          <input type="text" id="haURL" value="http://homeass.home.arpa" />
+        </div>
+        <div class="field">
+          <label for="haToken">Long-Lived Access Token (stored locally only, 0600)</label>
+          <input type="password" id="haToken" placeholder="Paste HA token (leave blank to keep saved)" autocomplete="off" />
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-sm btn-primary" id="btnSaveHA">Save &amp; Test Connection</button>
+        <button class="btn btn-sm" id="btnTestWebhook"><i class="fa-solid fa-paper-plane"></i> Test HA → Vector Webhook</button>
+      </div>
+      <div class="status-line" id="haStatus"></div>
+      <div class="ha-grid" id="haEntities">
+        <div class="muted">Paste a Home Assistant Long-Lived Access Token above to view &amp; control your lights, shades, vacuums, and TVs from Vector and this dashboard.</div>
+      </div>
     </section>
   </main>
 

@@ -139,7 +139,7 @@ body {
 .subhead { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
 .sep { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
 
-input[type="text"], input[type="number"], select {
+input[type="text"], input[type="number"], input[type="password"], select {
   background: var(--panel-alt);
   color: var(--text);
   border: 1px solid var(--border);
@@ -270,3 +270,24 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   padding: 6px 10px;
   font-size: 12px;
 }
+
+.ha-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.ha-tile {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ha-tile-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.ha-tile-name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ha-tile-state { font-family: var(--mono); font-size: 11px; color: var(--accent); text-transform: uppercase; }
+.ha-tile-id { font-family: var(--mono); font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
