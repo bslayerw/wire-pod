@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+	"unicode"
 
 	pb "github.com/digital-dream-labs/api/go/chipperpb"
 	"github.com/kercre123/wire-pod/chipper/pkg/logger"
@@ -247,6 +248,40 @@ func pluginFunctionHandler(req interface{}, voiceText string, botSerial string) 
 	return matched
 }
 
+// containsWordBounded returns true when needle appears in haystack on non-letter/non-digit boundaries,
+// preventing short keyphrases like "yes" from matching inside words like "eyes".
+func containsWordBounded(haystack, needle string) bool {
+	if needle == "" {
+		return false
+	}
+	isWordChar := func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsDigit(r)
+	}
+	start := 0
+	for {
+		idx := strings.Index(haystack[start:], needle)
+		if idx == -1 {
+			return false
+		}
+		abs := start + idx
+		leftOK := abs == 0
+		if !leftOK {
+			r := []rune(haystack[:abs])
+			leftOK = !isWordChar(r[len(r)-1])
+		}
+		end := abs + len(needle)
+		rightOK := end == len(haystack)
+		if !rightOK {
+			r := []rune(haystack[end:])
+			rightOK = !isWordChar(r[0])
+		}
+		if leftOK && rightOK {
+			return true
+		}
+		start = abs + 1
+	}
+}
+
 func ProcessTextAll(req interface{}, voiceText string, intents []vars.JsonIntent, isOpus bool) bool {
 	var botSerial string
 	var req2 *vtt.IntentRequest
@@ -297,7 +332,7 @@ func ProcessTextAll(req interface{}, voiceText string, intents []vars.JsonIntent
 			matched = 0
 			for _, b := range intents {
 				for _, c := range b.Keyphrases {
-					if strings.Contains(voiceText, strings.ToLower(c)) && !b.RequireExactMatch {
+					if containsWordBounded(voiceText, strings.ToLower(c)) && !b.RequireExactMatch {
 						logger.Println("Bot " + botSerial + " Partial match for intent " + b.Name + " (" + strings.ToLower(c) + ")")
 						if isOpus {
 							ParamChecker(req, b.Name, voiceText, botSerial)

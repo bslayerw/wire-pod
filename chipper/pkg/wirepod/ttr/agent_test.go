@@ -245,3 +245,18 @@ func TestMotionAndVolumeClamping(t *testing.T) {
 		t.Fatalf("expected clamped master_volume=5, got %+v", mockCtrl.settingsCalls)
 	}
 }
+
+func TestContainsWordBounded(t *testing.T) {
+	if containsWordBounded("make your eyes purple and check your battery", "yes") {
+		t.Fatal("should not match 'yes' inside 'eyes'")
+	}
+	if !containsWordBounded("yes please", "yes") {
+		t.Fatal("should match whole word 'yes'")
+	}
+	if !containsWordBounded("oh yes!", "yes") {
+		t.Fatal("should match 'yes' before punctuation")
+	}
+	if containsWordBounded("i have nothing to say", "no") {
+		t.Fatal("should not match 'no' inside 'nothing'")
+	}
+}
