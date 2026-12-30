@@ -563,5 +563,56 @@ func DefaultAgentTools() []AgentTool {
 				return map[string]any{"status": "ok", "behavior": key, "intent": intent}, nil
 			},
 		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "set_voice",
+					Description: "Switch Vector's speaking voice between his native robot voice ('vector') and custom macOS voices ('macos' with voice like 'Samantha', 'Daniel' for British, 'Karen' for Australian, 'Fred', 'Zarvox') or 'openai'.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"provider": map[string]any{
+								"type": "string",
+								"enum": []string{"vector", "macos", "openai"},
+							},
+							"voice": map[string]any{
+								"type":        "string",
+								"description": "Voice name when provider is 'macos' (e.g. Samantha, Daniel, Karen, Fred, Albert) or 'openai' (e.g. alloy, nova, echo).",
+							},
+							"rate": map[string]any{
+								"type":        "integer",
+								"description": "Optional speaking rate in WPM (80-400, default 185) for macOS voices.",
+							},
+						},
+						"required": []string{"provider"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Provider string `json:"provider"`
+					Voice    string `json:"voice"`
+					Rate     int    `json:"rate"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				updated, err := SetTTSConfig(TTSConfig{
+					Provider: args.Provider,
+					Voice:    args.Voice,
+					Rate:     args.Rate,
+				})
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{
+					"status":   "ok",
+					"provider": updated.Provider,
+					"voice":    updated.Voice,
+					"rate":     updated.Rate,
+				}, nil
+			},
+		},
 	}
 }

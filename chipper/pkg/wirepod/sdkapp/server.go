@@ -51,6 +51,14 @@ func SdkapiHandler(w http.ResponseWriter, r *http.Request) {
 		handleAgentPrompt(w, r)
 		return
 	}
+	if r.URL.Path == "/api-sdk/tts_config" {
+		handleTTSConfig(w, r)
+		return
+	}
+	if r.URL.Path == "/api-sdk/speak_test" {
+		handleSpeakTest(w, r)
+		return
+	}
 	robotObj, err := getRobot(r.FormValue("serial"))
 	if err != nil {
 		fmt.Fprint(w, "error: "+err.Error())

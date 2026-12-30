@@ -214,6 +214,9 @@ func finalText(rec *vosk.VoskRecognizer) string {
 }
 
 func STT(req sr.SpeechRequest) (string, error) {
+	if ep := whisperServerURL(); ep != "" {
+		return sttWithLocalWhisper(req, ep)
+	}
 	logger.Println("(Bot " + req.Device + ", Vosk) Processing...")
 	var withGrm bool
 	if (vars.Config().Knowledge.IntentGraph || req.IsKG) || !GrammerEnable {

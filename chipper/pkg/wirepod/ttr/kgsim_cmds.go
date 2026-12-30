@@ -283,23 +283,10 @@ func DoPlaySound(sound string, robot *vector.Vector) error {
 }
 
 func DoSayText(input string, robot *vector.Vector) error {
-
-	// just before vector speaks
-	removeSpecialCharacters(input)
-
 	if (vars.Config().STT.Language != "en-US" && vars.Config().Knowledge.Provider == "openai") || vars.Config().Knowledge.OpenAIVoiceWithEnglish {
-		err := DoSayText_OpenAI(robot, input)
-		return err
+		return DoSayText_OpenAI(robot, input)
 	}
-	robot.Conn.SayText(
-		context.Background(),
-		&vectorpb.SayTextRequest{
-			Text:           input,
-			UseVectorVoice: true,
-			DurationScalar: 0.95,
-		},
-	)
-	return nil
+	return SpeakWithConfiguredTTS(context.Background(), robot, input)
 }
 
 func pcmLength(data []byte) time.Duration {
