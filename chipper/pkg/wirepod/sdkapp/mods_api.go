@@ -208,6 +208,16 @@ func handleModsOverview(w http.ResponseWriter, r *http.Request) {
 			cvars["CustomTriggers_FaceGreetCooldownSec"] = n
 		}
 	}
+	if v, ok := fetchConsoleVar(ctx, httpClient, ip, 8888, "Audio_SfxVolumePct"); ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			cvars["Audio_SfxVolumePct"] = n
+		}
+	}
+	if v, ok := fetchConsoleVar(ctx, httpClient, ip, 8888, "Audio_ProceduralVolumePct"); ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			cvars["Audio_ProceduralVolumePct"] = n
+		}
+	}
 	if v, ok := fetchConsoleVar(ctx, httpClient, ip, 8889, "ProcFace_CustomEyes"); ok {
 		cvars["ProcFace_CustomEyes"] = (v == "1" || strings.EqualFold(v, "true"))
 	}
@@ -425,6 +435,8 @@ func handleModsConsoleVar(w http.ResponseWriter, r *http.Request) {
 		"RainbowEyes_StepDelayMs":             true,
 		"CustomTriggers_AutoFaceGreet":        true,
 		"CustomTriggers_FaceGreetCooldownSec": true,
+		"Audio_SfxVolumePct":                  true,
+		"Audio_ProceduralVolumePct":           true,
 	}
 	allowed8889 := map[string]bool{
 		"VoicePitch": true,

@@ -121,6 +121,14 @@
         $("voicePitch").value = cv.VoicePitch;
         $("voicePitchVal").textContent = String(cv.VoicePitch);
       }
+      if (cv.Audio_SfxVolumePct !== undefined && document.activeElement !== $("sfxVolume")) {
+        $("sfxVolume").value = cv.Audio_SfxVolumePct;
+        $("sfxVolumeVal").textContent = `${cv.Audio_SfxVolumePct}%`;
+      }
+      if (cv.Audio_ProceduralVolumePct !== undefined && document.activeElement !== $("procVolume")) {
+        $("procVolume").value = cv.Audio_ProceduralVolumePct;
+        $("procVolumeVal").textContent = `${cv.Audio_ProceduralVolumePct}%`;
+      }
 
       if (d.has_last_vision) {
         refreshVisionImage(d.last_vision_mtime);
@@ -360,6 +368,42 @@
         setStatus("ttsStatus", `Volume error: ${err.message}`, true);
       }
     });
+  });
+
+  $("sfxVolume").addEventListener("input", () => {
+    $("sfxVolumeVal").textContent = `${$("sfxVolume").value}%`;
+  });
+  $("sfxVolume").addEventListener("change", async () => {
+    const val = $("sfxVolume").value;
+    setStatus("ttsStatus", `Setting SFX / Chirps volume = ${val}%…`);
+    try {
+      await api("/api-sdk/mods_consolevar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ serial: activeSerial, key: "Audio_SfxVolumePct", value: String(val) }),
+      });
+      setStatus("ttsStatus", `Sound Effects / Chirps set to ${val}% (saved on Vector)`);
+    } catch (err) {
+      setStatus("ttsStatus", `SFX volume error: ${err.message}`, true);
+    }
+  });
+
+  $("procVolume").addEventListener("input", () => {
+    $("procVolumeVal").textContent = `${$("procVolume").value}%`;
+  });
+  $("procVolume").addEventListener("change", async () => {
+    const val = $("procVolume").value;
+    setStatus("ttsStatus", `Setting Motor / Procedural SFX = ${val}%…`);
+    try {
+      await api("/api-sdk/mods_consolevar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ serial: activeSerial, key: "Audio_ProceduralVolumePct", value: String(val) }),
+      });
+      setStatus("ttsStatus", `Motor / Procedural SFX set to ${val}% (saved on Vector)`);
+    } catch (err) {
+      setStatus("ttsStatus", `Procedural volume error: ${err.message}`, true);
+    }
   });
 
   $("voicePitch").addEventListener("input", () => {
