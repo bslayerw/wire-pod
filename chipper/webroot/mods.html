@@ -29,6 +29,7 @@
     <div class="pill"><span class="pill-label">Status</span><span class="pill-val" id="tOnline">—</span></div>
     <div class="pill"><span class="pill-label">WireOS</span><span class="pill-val" id="tOS">—</span></div>
     <div class="pill"><span class="pill-label">Battery</span><span class="pill-val" id="tBattery">—</span></div>
+    <div class="pill"><span class="pill-label">Volume</span><span class="pill-val" id="tVolume">—</span></div>
     <div class="pill"><span class="pill-label">Whisper Metal</span><span class="pill-val" id="tWhisper">—</span></div>
     <div class="pill"><span class="pill-label">TTS Voice</span><span class="pill-val" id="tVoice">—</span></div>
     <div class="pill"><span class="pill-label">C++ Triggers</span><span class="pill-val" id="tTriggers">—</span></div>
@@ -172,11 +173,38 @@
       </form>
     </section>
 
-    <!-- 6. Voice (TTS) & Model Routing -->
+    <!-- 6. Sound, Voice (TTS) & Model Routing -->
     <section class="card">
       <div class="card-head">
-        <h2><i class="fa-solid fa-volume-high"></i> Voice &amp; Model Router</h2>
+        <h2><i class="fa-solid fa-volume-high"></i> Sound, Voice &amp; Model Router</h2>
+        <span class="badge" id="volBadge">—</span>
       </div>
+      <div class="subhead">Vector Master Speaker Volume (0–5)</div>
+      <div class="vol-row" id="volumeButtons">
+        <button class="btn btn-sm vol-btn" data-vol="0">Mute</button>
+        <button class="btn btn-sm vol-btn" data-vol="1">Low</button>
+        <button class="btn btn-sm vol-btn" data-vol="2">Med-Low</button>
+        <button class="btn btn-sm vol-btn" data-vol="3">Med</button>
+        <button class="btn btn-sm vol-btn" data-vol="4">Med-High</button>
+        <button class="btn btn-sm vol-btn" data-vol="5">High</button>
+      </div>
+      <div class="split-2">
+        <div class="field">
+          <div class="range-head">
+            <label for="voicePitch">Voice Pitch (:8889)</label>
+            <span class="mono" id="voicePitchVal">100</span>
+          </div>
+          <input type="range" id="voicePitch" min="70" max="160" value="100" />
+        </div>
+        <div class="field">
+          <div class="range-head">
+            <label for="ttsVolume">Custom TTS Gain</label>
+            <span class="mono" id="ttsVolumeVal">85%</span>
+          </div>
+          <input type="range" id="ttsVolume" min="10" max="100" value="85" />
+        </div>
+      </div>
+      <hr class="sep" />
       <div class="split-2">
         <div class="field">
           <label for="ttsProvider">TTS Provider</label>

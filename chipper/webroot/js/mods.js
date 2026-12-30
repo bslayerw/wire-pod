@@ -70,6 +70,15 @@
         const chg = d.battery.is_charging ? " ⚡" : (d.battery.is_on_charger ? " 🔌" : "");
         $("tBattery").textContent = `${Number(d.battery.volts).toFixed(2)}V (${d.battery.status})${chg}`;
       }
+      if (d.volume !== undefined) {
+        const lvl = Number(d.volume.level);
+        $("tVolume").textContent = `${d.volume.label} (${lvl}/5)`;
+        $("tVolume").className = `pill-val ${lvl <= 1 ? "warn" : "ok"}`;
+        $("volBadge").textContent = `${d.volume.label} (${lvl}/5)`;
+        $("volumeButtons").querySelectorAll("[data-vol]").forEach((b) => {
+          b.classList.toggle("active", Number(b.getAttribute("data-vol")) === lvl);
+        });
+      }
       $("tWhisper").textContent = d.whisper_online ? "ACTIVE :8178" : "OFFLINE";
       $("tWhisper").className = `pill-val ${d.whisper_online ? "ok" : "warn"}`;
 
@@ -79,6 +88,10 @@
           : `${d.tts_config.provider}:${d.tts_config.voice || "default"}`;
         if (document.activeElement !== $("ttsProvider")) $("ttsProvider").value = d.tts_config.provider || "vector";
         if (document.activeElement !== $("ttsVoice")) $("ttsVoice").value = d.tts_config.voice || "";
+        if (d.tts_config.volume && document.activeElement !== $("ttsVolume")) {
+          $("ttsVolume").value = d.tts_config.volume;
+          $("ttsVolumeVal").textContent = `${d.tts_config.volume}%`;
+        }
       }
 
       $("tTriggers").textContent = d.has_custom_triggers ? "LOADED" : "NOT DEPLOYED";
@@ -103,6 +116,10 @@
       }
       if (cv.CustomTriggers_FaceGreetCooldownSec !== undefined && document.activeElement !== $("faceCooldown")) {
         $("faceCooldown").value = cv.CustomTriggers_FaceGreetCooldownSec;
+      }
+      if (cv.VoicePitch !== undefined && document.activeElement !== $("voicePitch")) {
+        $("voicePitch").value = cv.VoicePitch;
+        $("voicePitchVal").textContent = String(cv.VoicePitch);
       }
 
       if (d.has_last_vision) {
@@ -327,15 +344,59 @@
     loadMemories();
   });
 
+  $("volumeButtons").querySelectorAll("[data-vol]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const vol = btn.getAttribute("data-vol");
+      const label = btn.textContent;
+      setStatus("ttsStatus", `Setting master volume to ${label} (${vol}/5)…`);
+      try {
+        await api(`/api-sdk/volume?serial=${encodeURIComponent(activeSerial)}&volume=${encodeURIComponent(vol)}`);
+        $("volumeButtons").querySelectorAll("[data-vol]").forEach((b) => b.classList.toggle("active", b === btn));
+        $("tVolume").textContent = `${label} (${vol}/5)`;
+        $("tVolume").className = `pill-val ${Number(vol) <= 1 ? "warn" : "ok"}`;
+        $("volBadge").textContent = `${label} (${vol}/5)`;
+        setStatus("ttsStatus", `Master speaker volume set to ${label} (${vol}/5)`);
+      } catch (err) {
+        setStatus("ttsStatus", `Volume error: ${err.message}`, true);
+      }
+    });
+  });
+
+  $("voicePitch").addEventListener("input", () => {
+    $("voicePitchVal").textContent = $("voicePitch").value;
+  });
+  $("voicePitch").addEventListener("change", async () => {
+    const val = $("voicePitch").value;
+    setStatus("ttsStatus", `Setting VoicePitch = ${val}…`);
+    try {
+      await api("/api-sdk/mods_consolevar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ serial: activeSerial, key: "VoicePitch", value: String(val) }),
+      });
+      setStatus("ttsStatus", `Voice pitch set to ${val}`);
+    } catch (err) {
+      setStatus("ttsStatus", `Pitch error: ${err.message}`, true);
+    }
+  });
+
+  $("ttsVolume").addEventListener("input", () => {
+    $("ttsVolumeVal").textContent = `${$("ttsVolume").value}%`;
+  });
+
   $("btnSaveTTS").addEventListener("click", async () => {
     setStatus("ttsStatus", "Saving TTS voice…");
     try {
       const res = await api("/api-sdk/tts_config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: $("ttsProvider").value, voice: $("ttsVoice").value.trim() }),
+        body: JSON.stringify({
+          provider: $("ttsProvider").value,
+          voice: $("ttsVoice").value.trim(),
+          volume: Number($("ttsVolume").value) || 85,
+        }),
       });
-      setStatus("ttsStatus", `Saved TTS: ${res.provider} (${res.voice || "default"})`);
+      setStatus("ttsStatus", `Saved TTS: ${res.provider} (${res.voice || "default"}, gain ${res.volume}%)`);
       loadOverview();
     } catch (err) {
       setStatus("ttsStatus", `Error: ${err.message}`, true);

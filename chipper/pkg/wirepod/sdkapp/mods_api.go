@@ -164,6 +164,28 @@ func handleModsOverview(w http.ResponseWriter, r *http.Request) {
 		if ver, verr := robot.Conn.VersionState(ctx, &vectorpb.VersionStateRequest{}); verr == nil && ver != nil {
 			overview["os_version"] = ver.OsVersion
 		}
+		if jresp, jerr := robot.Conn.PullJdocs(ctx, &vectorpb.PullJdocsRequest{
+			JdocTypes: []vectorpb.JdocType{vectorpb.JdocType_ROBOT_SETTINGS},
+		}); jerr == nil && jresp != nil && len(jresp.NamedJdocs) > 0 && jresp.NamedJdocs[0].Doc != nil {
+			jdocJSON := jresp.NamedJdocs[0].Doc.JsonDoc
+			var settings map[string]any
+			if json.Unmarshal([]byte(jdocJSON), &settings) == nil {
+				if mv, exists := settings["master_volume"]; exists {
+					if f, ok := mv.(float64); ok {
+						lvl := int(f)
+						labels := []string{"Mute", "Low", "Med-Low", "Medium", "Med-High", "High"}
+						label := fmt.Sprintf("Level %d", lvl)
+						if lvl >= 0 && lvl < len(labels) {
+							label = labels[lvl]
+						}
+						overview["volume"] = map[string]any{
+							"level": lvl,
+							"label": label,
+						}
+					}
+				}
+			}
+		}
 	}
 
 	// 2. WireOS :8888 / :8889 live consolevars
@@ -192,7 +214,35 @@ func handleModsOverview(w http.ResponseWriter, r *http.Request) {
 	if v, ok := fetchConsoleVar(ctx, httpClient, ip, 8889, "ProcFace_FlavorOfGay"); ok {
 		cvars["ProcFace_FlavorOfGay"] = v
 	}
+	if v, ok := fetchConsoleVar(ctx, httpClient, ip, 8889, "VoicePitch"); ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			cvars["VoicePitch"] = n
+		}
+	}
 	overview["consolevars"] = cvars
+
+	// 2b. Fallback master speaker volume from cached vic.RobotSettings jdoc if PullJdocs unavailable
+	if _, hasVol := overview["volume"]; !hasVol {
+		if jdoc, ok := vars.GetJdoc("vic:"+serial, "vic.RobotSettings"); ok && jdoc.JsonDoc != "" {
+			var settings map[string]any
+			if json.Unmarshal([]byte(jdoc.JsonDoc), &settings) == nil {
+				if mv, exists := settings["master_volume"]; exists {
+					if f, ok := mv.(float64); ok {
+						lvl := int(f)
+						labels := []string{"Mute", "Low", "Med-Low", "Medium", "Med-High", "High"}
+						label := fmt.Sprintf("Level %d", lvl)
+						if lvl >= 0 && lvl < len(labels) {
+							label = labels[lvl]
+						}
+						overview["volume"] = map[string]any{
+							"level": lvl,
+							"label": label,
+						}
+					}
+				}
+			}
+		}
+	}
 
 	// 3. Whisper Metal server health
 	if req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:8178/health", nil); err == nil {
@@ -376,12 +426,18 @@ func handleModsConsoleVar(w http.ResponseWriter, r *http.Request) {
 		"CustomTriggers_AutoFaceGreet":        true,
 		"CustomTriggers_FaceGreetCooldownSec": true,
 	}
-	if !allowed8888[req.Key] {
+	allowed8889 := map[string]bool{
+		"VoicePitch": true,
+	}
+	port := 8888
+	if allowed8889[req.Key] {
+		port = 8889
+	} else if !allowed8888[req.Key] {
 		http.Error(w, fmt.Sprintf("consolevar %q is not in VectorMods allowlist", req.Key), http.StatusBadRequest)
 		return
 	}
 	val := strings.TrimSpace(req.Value)
-	out, err := setConsoleVarHTTP(ctx, client, ip, 8888, req.Key, val)
+	out, err := setConsoleVarHTTP(ctx, client, ip, port, req.Key, val)
 	if err != nil {
 		w.WriteHeader(http.StatusBadGateway)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": err.Error()})
