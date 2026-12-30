@@ -68,6 +68,9 @@ func (m *mockRobotController) GetStatus(_ context.Context) (RobotStatusInfo, err
 	defer m.mu.Unlock()
 	return m.status, nil
 }
+func (m *mockRobotController) CaptureImage(_ context.Context) ([]byte, error) {
+	return []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0xFF, 0xD9}, nil
+}
 func (m *mockRobotController) AppIntent(_ context.Context, intent string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

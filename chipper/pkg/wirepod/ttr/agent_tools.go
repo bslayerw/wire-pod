@@ -51,6 +51,7 @@ type RobotController interface {
 	DriveStraight(ctx context.Context, distMm float32, speedMmps float32) error
 	TurnInPlace(ctx context.Context, angleRad float32, speedRadPerSec float32) error
 	GetStatus(ctx context.Context) (RobotStatusInfo, error)
+	CaptureImage(ctx context.Context) ([]byte, error)
 	AppIntent(ctx context.Context, intent string) error
 	SayText(ctx context.Context, text string) error
 }
@@ -173,6 +174,29 @@ func (v *VectorController) GetStatus(ctx context.Context) (RobotStatusInfo, erro
 		}
 	}
 	return info, nil
+}
+
+func (v *VectorController) CaptureImage(ctx context.Context) ([]byte, error) {
+	resp, err := v.Robot.Conn.CaptureSingleImage(ctx, &vectorpb.CaptureSingleImageRequest{
+		EnableHighResolution: true,
+	})
+	if err != nil || resp == nil || len(resp.Data) == 0 {
+		// Fallback to standard resolution if high-res fails
+		resp2, err2 := v.Robot.Conn.CaptureSingleImage(ctx, &vectorpb.CaptureSingleImageRequest{
+			EnableHighResolution: false,
+		})
+		if err2 != nil {
+			if err != nil {
+				return nil, err
+			}
+			return nil, err2
+		}
+		if resp2 == nil || len(resp2.Data) == 0 {
+			return nil, fmt.Errorf("camera returned empty image")
+		}
+		return resp2.Data, nil
+	}
+	return resp.Data, nil
 }
 
 func (v *VectorController) AppIntent(ctx context.Context, intent string) error {
@@ -715,6 +739,74 @@ func DefaultAgentTools() []AgentTool {
 					return nil, err
 				}
 				return map[string]any{"status": "ok", "removed": removed, "key": normalizeMemoryKey(args.Key)}, nil
+			},
+		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "look_and_see",
+					Description: "Capture a live photo from Vector's front camera right now and analyze what Vector is currently looking at using a vision model. ALWAYS call this tool whenever the user asks what you see, what you are looking at, who is in front of you, what color/object something is, or to describe your surroundings.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"question": map[string]any{
+								"type":        "string",
+								"description": "What to look for or describe in the captured camera frame.",
+							},
+							"look_direction": map[string]any{
+								"type":        "string",
+								"enum":        []string{"current", "front", "up", "down"},
+								"description": "Optional head tilt before capturing ('up' to look at a person above the desk, 'front' level, 'down' toward desk, 'current' to keep head where it is).",
+							},
+						},
+						"required": []string{"question"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Question      string `json:"question"`
+					LookDirection string `json:"look_direction"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				switch strings.ToLower(strings.TrimSpace(args.LookDirection)) {
+				case "up":
+					_ = ctrl.SetHeadAngle(ctx, float32(30.0*math.Pi/180.0))
+					time.Sleep(250 * time.Millisecond)
+				case "front":
+					_ = ctrl.SetHeadAngle(ctx, float32(10.0*math.Pi/180.0))
+					time.Sleep(250 * time.Millisecond)
+				case "down":
+					_ = ctrl.SetHeadAngle(ctx, float32(-10.0*math.Pi/180.0))
+					time.Sleep(250 * time.Millisecond)
+				}
+				jpegBytes, err := ctrl.CaptureImage(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("camera capture failed: %w", err)
+				}
+				savedPath := SaveLastVisionImage(jpegBytes)
+
+				routerCfg := GetAgentRouterConfig()
+				visProfile := SelectModelProfile(routerCfg, args.Question, "vision", true)
+				visClient, visModel, err := newClientForProfile(visProfile)
+				if err != nil {
+					return nil, fmt.Errorf("vision client init failed: %w", err)
+				}
+				desc, visMs, err := DescribeImageWithProfile(ctx, visClient, visModel, visProfile, jpegBytes, args.Question)
+				if err != nil {
+					return nil, fmt.Errorf("vision analysis failed: %w", err)
+				}
+				return map[string]any{
+					"status":       "ok",
+					"image_bytes":  len(jpegBytes),
+					"saved_path":   savedPath,
+					"vision_model": visModel,
+					"vision_ms":    visMs,
+					"description":  desc,
+				}, nil
 			},
 		},
 	}

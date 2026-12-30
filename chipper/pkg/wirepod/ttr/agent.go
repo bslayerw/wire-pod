@@ -17,8 +17,8 @@ import (
 
 const (
 	agentMaxToolTurns  = 4
-	agentToolTimeout   = 15 * time.Second
-	agentTotalTimeout  = 45 * time.Second
+	agentToolTimeout   = 25 * time.Second
+	agentTotalTimeout  = 50 * time.Second
 	defaultAgentPrompt = "You are Vector, a playful, expressive desk companion robot running WireOS. Keep spoken replies concise (1-3 short sentences), natural for text-to-speech, with no markdown, lists, emojis, or special symbols. When the user asks you to physically act, change your eyes/volume, or check your status, use the provided tools and then summarize naturally."
 )
 
@@ -61,7 +61,7 @@ func buildAgentSystemPrompt(esn string, isKG bool) string {
 	var sb strings.Builder
 	sb.WriteString(base)
 	sb.WriteString("\n\n")
-	sb.WriteString("You are embodied on an Anki Vector robot running WireOS. User input comes from speech-to-text, so reply in plain spoken English (1 to 3 concise sentences). Never use markdown, bullet lists, emojis, or special symbols like & ^ * # @. Use your function tools whenever the user asks you to change eyes, play animations, move your head/lift/body, adjust volume, switch voice, check battery/status, trigger a behavior, or remember/forget persistent facts. Do not fabricate sensor or battery readings; call get_robot_status first.")
+	sb.WriteString("You are embodied on an Anki Vector robot running WireOS. User input comes from speech-to-text, so reply in plain spoken English (1 to 3 concise sentences). Never use markdown, bullet lists, emojis, or special symbols like & ^ * # @. Use your function tools whenever the user asks you to change eyes, play animations, move your head/lift/body, adjust volume, switch voice, check battery/status, trigger a behavior, look at something through your camera (call look_and_see!), or remember/forget persistent facts. Do not fabricate sensor, battery, or visual observations; always call the corresponding tool first.")
 	if isKG && vars.Config().Knowledge.SaveChat {
 		sb.WriteString(" You are in conversation mode; keep replies warm and concise.")
 	}

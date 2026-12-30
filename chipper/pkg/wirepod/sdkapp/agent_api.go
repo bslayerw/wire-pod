@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -220,4 +221,14 @@ func handleAgentMemory(w http.ResponseWriter, r *http.Request) {
 		facts := wirepod_ttr.ListMemoryFacts(serial, query)
 		_ = json.NewEncoder(w).Encode(map[string]any{"serial": serial, "count": len(facts), "memories": facts})
 	}
+}
+
+func handleLastVisionImage(w http.ResponseWriter, r *http.Request) {
+	data, err := os.ReadFile(wirepod_ttr.LastVisionImagePath())
+	if err != nil {
+		http.Error(w, "no vision image captured yet", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	_, _ = w.Write(data)
 }

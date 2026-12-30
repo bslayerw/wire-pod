@@ -67,6 +67,10 @@ func SdkapiHandler(w http.ResponseWriter, r *http.Request) {
 		handleAgentMemory(w, r)
 		return
 	}
+	if r.URL.Path == "/api-sdk/last_vision_image" {
+		handleLastVisionImage(w, r)
+		return
+	}
 	robotObj, err := getRobot(r.FormValue("serial"))
 	if err != nil {
 		fmt.Fprint(w, "error: "+err.Error())
