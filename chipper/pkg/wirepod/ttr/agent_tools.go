@@ -809,5 +809,80 @@ func DefaultAgentTools() []AgentTool {
 				}, nil
 			},
 		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "set_face_overlay",
+					Description: "Enable or disable WireOS face eye overlays (e.g. 'galaxy', 'frog', 'all', 'custom', or 'off') via Vector's :8889 consolevars.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"overlay": map[string]any{
+								"type":        "string",
+								"enum":        []string{"off", "galaxy", "frog", "all", "custom"},
+								"description": "Face overlay preset to apply, or 'off' to return to normal eyes.",
+							},
+						},
+						"required": []string{"overlay"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Overlay string `json:"overlay"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				vc, ok := ctrl.(*VectorController)
+				if !ok {
+					return map[string]any{"status": "ok", "overlay": args.Overlay, "simulated": true}, nil
+				}
+				host := strings.Split(vc.Robot.Cfg.Target, ":")[0]
+				call8889 := func(path string) error {
+					req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+host+":8889"+path, nil)
+					if err != nil {
+						return err
+					}
+					resp, err := vc.HTTPClient.Do(req)
+					if err != nil {
+						return err
+					}
+					defer resp.Body.Close()
+					if resp.StatusCode >= 300 {
+						return fmt.Errorf("wireos :8889 HTTP %d", resp.StatusCode)
+					}
+					return nil
+				}
+				key := strings.ToLower(strings.TrimSpace(args.Overlay))
+				if key == "off" {
+					if err := call8889("/consolevarset?key=ProcFace_CustomEyes&value=0"); err != nil {
+						return nil, err
+					}
+					return map[string]any{"status": "ok", "overlay": "off"}, nil
+				}
+				overlayEnum := map[string]int{
+					"frog":   5,
+					"all":    6,
+					"galaxy": 7,
+					"custom": 8,
+				}
+				idx, ok := overlayEnum[key]
+				if !ok {
+					return nil, fmt.Errorf("unknown face overlay %q", args.Overlay)
+				}
+				if err := call8889("/consolevarset?key=ProcFace_CustomEyes&value=1"); err != nil {
+					return nil, err
+				}
+				if err := call8889(fmt.Sprintf("/consolevarset?key=ProcFace_FlavorOfGay&value=%d", idx)); err != nil {
+					return nil, err
+				}
+				if err := call8889("/consolefunccall?func=LOOK_LoadFaceOverlay"); err != nil {
+					return nil, err
+				}
+				return map[string]any{"status": "ok", "overlay": key, "enum_index": idx}, nil
+			},
+		},
 	}
 }
