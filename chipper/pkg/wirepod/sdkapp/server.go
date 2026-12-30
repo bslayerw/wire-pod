@@ -71,6 +71,18 @@ func SdkapiHandler(w http.ResponseWriter, r *http.Request) {
 		handleLastVisionImage(w, r)
 		return
 	}
+	if r.URL.Path == "/api-sdk/mods_overview" {
+		handleModsOverview(w, r)
+		return
+	}
+	if r.URL.Path == "/api-sdk/mods_trigger" {
+		handleModsTrigger(w, r)
+		return
+	}
+	if r.URL.Path == "/api-sdk/mods_consolevar" {
+		handleModsConsoleVar(w, r)
+		return
+	}
 	robotObj, err := getRobot(r.FormValue("serial"))
 	if err != nil {
 		fmt.Fprint(w, "error: "+err.Error())

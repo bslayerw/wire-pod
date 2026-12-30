@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vector Mods — Command Dashboard</title>
+  <link rel="stylesheet" type="text/css" href="/css/mods.css" />
+  <link rel="stylesheet" type="text/css" href="/fontawesome/css/fa-solid.min.css" />
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="eye-dot" id="statusDot"></div>
+      <div>
+        <h1>Vector Mods Dashboard</h1>
+        <div class="subtitle" id="robotIdentity">Connecting to Vector…</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <a class="chip-link" href="/"><i class="fa-solid fa-house"></i> Wire-Pod</a>
+      <a class="chip-link" id="linkWired" href="#" target="_blank"><i class="fa-solid fa-microchip"></i> WireOS :8080</a>
+      <a class="chip-link" id="linkConsole" href="#" target="_blank"><i class="fa-solid fa-sliders"></i> Console :8888</a>
+      <button class="btn btn-ghost" id="btnRefresh"><i class="fa-solid fa-rotate"></i> Refresh</button>
+    </div>
+  </header>
+
+  <section class="telemetry-bar" id="telemetryBar">
+    <div class="pill"><span class="pill-label">Status</span><span class="pill-val" id="tOnline">—</span></div>
+    <div class="pill"><span class="pill-label">WireOS</span><span class="pill-val" id="tOS">—</span></div>
+    <div class="pill"><span class="pill-label">Battery</span><span class="pill-val" id="tBattery">—</span></div>
+    <div class="pill"><span class="pill-label">Whisper Metal</span><span class="pill-val" id="tWhisper">—</span></div>
+    <div class="pill"><span class="pill-label">TTS Voice</span><span class="pill-val" id="tVoice">—</span></div>
+    <div class="pill"><span class="pill-label">C++ Triggers</span><span class="pill-val" id="tTriggers">—</span></div>
+    <div class="pill"><span class="pill-label">Memories</span><span class="pill-val" id="tMemories">—</span></div>
+  </section>
+
+  <main class="grid">
+    <!-- 1. Embodied AI Chat -->
+    <section class="card card-wide">
+      <div class="card-head">
+        <h2><i class="fa-solid fa-robot"></i> Embodied AI Agent</h2>
+        <div class="inline-controls">
+          <select id="chatProfile" title="Model routing profile">
+            <option value="">Auto Route</option>
+            <option value="fast">Fast (Low Reasoning)</option>
+            <option value="deep">Deep (High Reasoning)</option>
+            <option value="vision">Vision</option>
+          </select>
+          <label class="toggle"><input type="checkbox" id="chatSpeak" checked /> Speak</label>
+        </div>
+      </div>
+      <div class="chat-log" id="chatLog">
+        <div class="chat-empty">Ask Vector anything or tell him to act (eyes, animations, vision, memory, or custom C++ triggers).</div>
+      </div>
+      <form class="chat-form" id="chatForm">
+        <input type="text" id="chatInput" placeholder="e.g. Look up and tell me what you see, or start party mode!" autocomplete="off" />
+        <button type="submit" class="btn btn-primary" id="btnChatSend">Send</button>
+      </form>
+    </section>
+
+    <!-- 2. Live Vision -->
+    <section class="card">
+      <div class="card-head">
+        <h2><i class="fa-solid fa-eye"></i> Live Vision</h2>
+        <span class="muted" id="visionTime">No capture yet</span>
+      </div>
+      <div class="vision-frame">
+        <img id="visionImg" alt="Latest Vector camera capture" />
+        <div class="vision-placeholder" id="visionPlaceholder">Click a look button to snap &amp; analyze Vector's view.</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn" data-look="up"><i class="fa-solid fa-arrow-up"></i> Look Up</button>
+        <button class="btn" data-look="front"><i class="fa-solid fa-eye"></i> Look Front</button>
+        <button class="btn" data-look="down"><i class="fa-solid fa-arrow-down"></i> Look Down</button>
+      </div>
+      <div class="vision-caption" id="visionCaption"></div>
+    </section>
+
+    <!-- 3. Custom C++ Triggers -->
+    <section class="card">
+      <div class="card-head">
+        <h2><i class="fa-solid fa-bolt"></i> On-Robot C++ Triggers</h2>
+        <span class="badge" id="cppBadge">BehaviorCustomTriggers</span>
+      </div>
+      <div class="field">
+        <label for="triggerMessage">Message / Greeting</label>
+        <input type="text" id="triggerMessage" value="Hey Byron! Custom C++ trigger online." />
+      </div>
+      <div class="split-2">
+        <div class="field">
+          <label for="alertLevel">Alert Level</label>
+          <select id="alertLevel">
+            <option value="0">0 — Info (Glance)</option>
+            <option value="1" selected>1 — Attention (Greet)</option>
+            <option value="2">2 — Urgent (Timer Ring)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="partyDuration">Party Duration (s)</label>
+          <input type="number" id="partyDuration" min="3" max="30" value="8" />
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="btnTriggerAlert"><i class="fa-solid fa-bell"></i> Alert</button>
+        <button class="btn" id="btnTriggerCheckIn"><i class="fa-solid fa-hand"></i> Desk Check-In</button>
+        <button class="btn btn-accent" id="btnTriggerParty"><i class="fa-solid fa-rainbow"></i> Party Mode</button>
+        <button class="btn btn-danger" id="btnTriggerStop"><i class="fa-solid fa-stop"></i> Stop</button>
+      </div>
+      <hr class="sep" />
+      <div class="subhead">Autonomous On-Robot Trigger</div>
+      <div class="auto-row">
+        <label class="toggle">
+          <input type="checkbox" id="autoFaceGreet" />
+          Auto-greet known faces (offline C++)
+        </label>
+        <div class="inline-controls">
+          <label for="faceCooldown" class="muted">Cooldown (s)</label>
+          <input type="number" id="faceCooldown" min="15" max="3600" value="300" class="num-sm" />
+          <button class="btn btn-sm" id="btnSaveAutoGreet">Apply</button>
+        </div>
+      </div>
+      <div class="status-line" id="triggerStatus"></div>
+    </section>
+
+    <!-- 4. Eyes, Overlays & Rainbow Speed -->
+    <section class="card">
+      <div class="card-head">
+        <h2><i class="fa-solid fa-palette"></i> Eyes &amp; Face Overlays</h2>
+      </div>
+      <div class="subhead">Eye Color</div>
+      <div class="swatch-row" id="eyeSwatches">
+        <button class="swatch" data-color="0" style="--sw:#1de9b6">Teal</button>
+        <button class="swatch" data-color="1" style="--sw:#ff9100">Orange</button>
+        <button class="swatch" data-color="2" style="--sw:#ffd600">Yellow</button>
+        <button class="swatch" data-color="3" style="--sw:#76ff03">Lime</button>
+        <button class="swatch" data-color="4" style="--sw:#2979ff">Azure</button>
+        <button class="swatch" data-color="5" style="--sw:#d500f9">Purple</button>
+        <button class="swatch" data-color="8" style="--sw:#ff1744">Red</button>
+        <button class="swatch swatch-rainbow" data-color="7">Rainbow</button>
+      </div>
+      <div class="field" style="margin-top:12px;">
+        <div class="range-head">
+          <label for="rainbowSpeed">Rainbow Eyes Step Delay (C++ ConsoleVar)</label>
+          <span class="mono" id="rainbowSpeedVal">30 ms</span>
+        </div>
+        <input type="range" id="rainbowSpeed" min="5" max="250" value="30" />
+      </div>
+      <div class="subhead" style="margin-top:12px;">WireOS Face Overlay (:8889)</div>
+      <div class="btn-row" id="overlayButtons">
+        <button class="btn btn-sm" data-overlay="off">Off</button>
+        <button class="btn btn-sm" data-overlay="galaxy">Galaxy</button>
+        <button class="btn btn-sm" data-overlay="frog">Frog</button>
+        <button class="btn btn-sm" data-overlay="all">All</button>
+        <button class="btn btn-sm" data-overlay="custom">Custom</button>
+      </div>
+      <div class="status-line" id="eyeStatus"></div>
+    </section>
+
+    <!-- 5. Persistent Memory -->
+    <section class="card">
+      <div class="card-head">
+        <h2><i class="fa-solid fa-brain"></i> Persistent Memory</h2>
+        <span class="muted" id="memCountLabel">0 facts</span>
+      </div>
+      <div class="mem-list" id="memList"></div>
+      <form class="mem-form" id="memForm">
+        <input type="text" id="memKey" placeholder="key (e.g. coffee_order)" required />
+        <input type="text" id="memVal" placeholder="value (e.g. oat cortado)" required />
+        <button type="submit" class="btn btn-sm btn-primary">Save</button>
+      </form>
+    </section>
+
+    <!-- 6. Voice (TTS) & Model Routing -->
+    <section class="card">
+      <div class="card-head">
+        <h2><i class="fa-solid fa-volume-high"></i> Voice &amp; Model Router</h2>
+      </div>
+      <div class="split-2">
+        <div class="field">
+          <label for="ttsProvider">TTS Provider</label>
+          <select id="ttsProvider">
+            <option value="vector">Vector Native</option>
+            <option value="macos">macOS Say (16 kHz PCM)</option>
+            <option value="openai">OpenAI / Local Speech</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ttsVoice">Voice Name</label>
+          <input type="text" id="ttsVoice" placeholder="e.g. Daniel, Samantha" />
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-sm btn-primary" id="btnSaveTTS">Save Voice</button>
+        <button class="btn btn-sm" id="btnTestSpeak">Speak Test</button>
+      </div>
+      <div class="status-line" id="ttsStatus"></div>
+      <hr class="sep" />
+      <div class="subhead">Active Model Routing Profiles</div>
+      <div class="profile-list" id="profileList"></div>
+    </section>
+  </main>
+
+  <script src="/js/mods.js"></script>
+</body>
+</html>

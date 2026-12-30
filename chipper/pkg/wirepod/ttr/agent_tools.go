@@ -884,5 +884,109 @@ func DefaultAgentTools() []AgentTool {
 				return map[string]any{"status": "ok", "overlay": key, "enum_index": idx}, nil
 			},
 		},
+		{
+			Definition: openai.Tool{
+				Type: openai.ToolTypeFunction,
+				Function: &openai.FunctionDefinition{
+					Name:        "run_custom_trigger",
+					Description: "Trigger one of Vector's custom on-robot C++ BehaviorCustomTriggers routines directly on WireOS (:8888): 'party' (temporary rainbow celebration that restores eyes), 'desk_checkin' (look up, greet, speak), 'alert' (level 0=info, 1=attention, 2=urgent + spoken message), or 'stop'.",
+					Parameters: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"action": map[string]any{
+								"type":        "string",
+								"enum":        []string{"party", "desk_checkin", "alert", "stop"},
+								"description": "Custom C++ trigger routine to run.",
+							},
+							"level": map[string]any{
+								"type":        "integer",
+								"description": "Alert level (0=info, 1=attention, 2=urgent) when action is 'alert'.",
+							},
+							"duration_sec": map[string]any{
+								"type":        "integer",
+								"description": "Party mode duration in seconds (3-30, default 8) when action is 'party'.",
+							},
+							"message": map[string]any{
+								"type":        "string",
+								"description": "Optional message for Vector to speak during the C++ routine.",
+							},
+						},
+						"required": []string{"action"},
+					},
+				},
+			},
+			Execute: func(ctx context.Context, ctrl RobotController, rawArgs string) (any, error) {
+				var args struct {
+					Action      string `json:"action"`
+					Level       int    `json:"level"`
+					DurationSec int    `json:"duration_sec"`
+					Message     string `json:"message"`
+				}
+				if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+					return nil, fmt.Errorf("invalid arguments: %w", err)
+				}
+				vc, ok := ctrl.(*VectorController)
+				if !ok {
+					return map[string]any{"status": "ok", "action": args.Action, "simulated": true}, nil
+				}
+				host := strings.Split(vc.Robot.Cfg.Target, ":")[0]
+				cleanMsg := func(s, fallback string) string {
+					s = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "\n", " "), `"`, ""), `+`, `\+`)
+					fields := strings.Fields(s)
+					if len(fields) == 0 {
+						return fallback
+					}
+					return strings.Join(fields, "_")
+				}
+				var funcName, fnArgs string
+				switch strings.ToLower(strings.TrimSpace(args.Action)) {
+				case "party":
+					dur := args.DurationSec
+					if dur <= 0 {
+						dur = 8
+					}
+					if dur > 30 {
+						dur = 30
+					}
+					funcName = "TriggerPartyMode"
+					fnArgs = fmt.Sprintf(`%d %s`, dur, cleanMsg(args.Message, "Party_time!"))
+				case "desk_checkin":
+					funcName = "TriggerDeskCheckIn"
+					fnArgs = cleanMsg(args.Message, "Hey_there!_Just_checking_in.")
+				case "alert":
+					lvl := args.Level
+					if lvl < 0 {
+						lvl = 0
+					}
+					if lvl > 2 {
+						lvl = 2
+					}
+					funcName = "TriggerAlert"
+					fnArgs = fmt.Sprintf(`%d %s`, lvl, cleanMsg(args.Message, "Heads_up!_You_have_an_alert."))
+				case "stop":
+					funcName = "TriggerCustomBehaviorStop"
+				default:
+					return nil, fmt.Errorf("unknown custom trigger %q", args.Action)
+				}
+				body := "func=" + funcName
+				if fnArgs != "" {
+					body += "&args=" + fnArgs
+				}
+				req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+host+":8888/consolefunccall", strings.NewReader(body))
+				if err != nil {
+					return nil, err
+				}
+				req.Header.Set("Content-Type", "text/plain")
+				resp, err := vc.HTTPClient.Do(req)
+				if err != nil {
+					return nil, err
+				}
+				defer resp.Body.Close()
+				if resp.StatusCode >= 300 {
+					return nil, fmt.Errorf("wireos :8888 HTTP %d", resp.StatusCode)
+				}
+				return map[string]any{"status": "queued", "action": args.Action, "func": funcName}, nil
+			},
+		},
 	}
 }
