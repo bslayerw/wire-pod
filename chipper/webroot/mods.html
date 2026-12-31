@@ -30,6 +30,7 @@
     <div class="pill"><span class="pill-label">WireOS</span><span class="pill-val" id="tOS">—</span></div>
     <div class="pill"><span class="pill-label">Battery</span><span class="pill-val" id="tBattery">—</span></div>
     <div class="pill"><span class="pill-label">Volume</span><span class="pill-val" id="tVolume">—</span></div>
+    <div class="pill"><span class="pill-label">AI Model</span><span class="pill-val" id="tModel">—</span></div>
     <div class="pill"><span class="pill-label">Whisper Metal</span><span class="pill-val" id="tWhisper">—</span></div>
     <div class="pill"><span class="pill-label">TTS Voice</span><span class="pill-val" id="tVoice">—</span></div>
     <div class="pill"><span class="pill-label">C++ Triggers</span><span class="pill-val" id="tTriggers">—</span></div>
@@ -240,12 +241,64 @@
         <button class="btn btn-sm" id="btnTestSpeak">Speak Test</button>
       </div>
       <div class="status-line" id="ttsStatus"></div>
-      <hr class="sep" />
-      <div class="subhead">Active Model Routing Profiles</div>
-      <div class="profile-list" id="profileList"></div>
     </section>
 
-    <!-- 7. Smart Home (Home Assistant) -->
+    <!-- 7. AI Brain & Model Switcher -->
+    <section class="card card-wide">
+      <div class="card-head">
+        <h2><i class="fa-solid fa-microchip"></i> AI Brain &amp; Model Switcher</h2>
+        <div class="inline-controls">
+          <button class="btn btn-sm" id="btnSyncAE" title="Match wire-pod to whatever Splash is currently serving on ae.local"><i class="fa-solid fa-arrows-rotate"></i> Sync to ae.local</button>
+          <button class="btn btn-sm" id="btnRefreshLLM"><i class="fa-solid fa-rotate"></i> Probe Hosts</button>
+        </div>
+      </div>
+      <div class="host-row" id="llmHosts"></div>
+      <div class="subhead">One-Click Model Presets</div>
+      <div class="model-grid" id="llmPresets"></div>
+      <div class="status-line" id="llmStatus"></div>
+      <hr class="sep" />
+      <div class="subhead">Reasoning Effort Profiles &amp; Custom Endpoint</div>
+      <div class="profile-edit-row">
+        <div class="field">
+          <label for="profFast">Fast Reasoning</label>
+          <select id="profFast">
+            <option value="none">none</option>
+            <option value="low" selected>low</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="profDeep">Deep Reasoning</label>
+          <select id="profDeep">
+            <option value="low">low</option>
+            <option value="medium">medium</option>
+            <option value="high" selected>high</option>
+            <option value="xhigh">xhigh</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="profVision">Vision Reasoning</label>
+          <select id="profVision">
+            <option value="none">none</option>
+            <option value="low" selected>low</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+          </select>
+        </div>
+        <div class="field" style="justify-content:flex-end;">
+          <label>&nbsp;</label>
+          <button class="btn btn-sm btn-primary" id="btnSaveProfiles">Save Efforts</button>
+        </div>
+      </div>
+      <div class="custom-llm-row">
+        <input type="text" id="customLLMEndpoint" placeholder="Custom OpenAI Base URL (e.g. http://ae.local:8000/v1)" />
+        <input type="text" id="customLLMModel" placeholder="Model ID (e.g. mistral-5-nano)" />
+        <button class="btn btn-sm" id="btnApplyCustomLLM">Apply Custom</button>
+      </div>
+    </section>
+
+    <!-- 8. Smart Home (Home Assistant) -->
     <section class="card card-wide">
       <div class="card-head">
         <h2><i class="fa-solid fa-house-signal"></i> Smart Home (Home Assistant)</h2>

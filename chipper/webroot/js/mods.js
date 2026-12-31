@@ -79,6 +79,11 @@
           b.classList.toggle("active", Number(b.getAttribute("data-vol")) === lvl);
         });
       }
+      if (d.active_llm && d.active_llm.model) {
+        const hostTag = (d.active_llm.endpoint || "").includes("puppetmaster") ? "pm" : "ae";
+        $("tModel").textContent = `${d.active_llm.model} (${hostTag})`;
+        $("tModel").className = "pill-val ok";
+      }
       $("tWhisper").textContent = d.whisper_online ? "ACTIVE :8178" : "OFFLINE";
       $("tWhisper").className = `pill-val ${d.whisper_online ? "ok" : "warn"}`;
 
@@ -140,19 +145,102 @@
     }
   }
 
+  let llmPollTimer = null;
+
   function renderProfiles(cfg) {
-    const el = $("profileList");
-    if (!cfg || !cfg.profiles) {
-      el.innerHTML = `<div class="muted">No router profiles loaded.</div>`;
-      return;
+    if (!cfg || !cfg.profiles) return;
+    if (cfg.profiles.fast && document.activeElement !== $("profFast")) {
+      $("profFast").value = cfg.profiles.fast.reasoning_effort || "low";
     }
-    el.innerHTML = Object.entries(cfg.profiles).map(([name, p]) => {
-      const isDef = cfg.default_profile === name;
-      return `<div class="profile-row">
-        <div><strong>${escapeHtml(name)}</strong> ${isDef ? `<span class="badge">default</span>` : ""}</div>
-        <div class="mono muted">${escapeHtml(p.model || "")} · reasoning:${escapeHtml(p.reasoning_effort || "default")}</div>
-      </div>`;
-    }).join("");
+    if (cfg.profiles.deep && document.activeElement !== $("profDeep")) {
+      $("profDeep").value = cfg.profiles.deep.reasoning_effort || "high";
+    }
+    if (cfg.profiles.vision && document.activeElement !== $("profVision")) {
+      $("profVision").value = cfg.profiles.vision.reasoning_effort || "low";
+    }
+  }
+
+  async function loadLLMModels() {
+    try {
+      const d = await api("/api-sdk/llm_models");
+      const active = d.active || {};
+      const hosts = d.hosts || [];
+      const presets = d.presets || [];
+      const sw = d.switch_status || {};
+
+      if (active.endpoint && document.activeElement !== $("customLLMEndpoint")) {
+        $("customLLMEndpoint").value = active.endpoint;
+      }
+      if (active.model && document.activeElement !== $("customLLMModel")) {
+        $("customLLMModel").value = active.model;
+      }
+      if (active.model) {
+        const hostTag = (active.endpoint || "").includes("puppetmaster") ? "pm" : "ae";
+        $("tModel").textContent = `${active.model} (${hostTag})`;
+        $("tModel").className = sw.switching ? "pill-val warn" : "pill-val ok";
+      }
+
+      const loadedByHost = {};
+      $("llmHosts").innerHTML = hosts.map((h) => {
+        if (h.online && h.loaded_model) loadedByHost[h.host] = h.loaded_model;
+        return `<div class="host-chip">
+          <span class="dot-sm ${h.online ? "up" : "down"}"></span>
+          <strong>${escapeHtml(h.host)}</strong>
+          <span class="muted">${h.online ? escapeHtml(h.loaded_model || "ready") : "offline"}</span>
+        </div>`;
+      }).join("");
+
+      $("llmPresets").innerHTML = presets.map((p) => {
+        const isActive = active.preset === p.id;
+        const isLoaded = loadedByHost[p.host] && loadedByHost[p.host].toLowerCase() === p.model.toLowerCase();
+        return `<button class="model-btn ${isActive ? "active" : ""}" data-preset="${escapeHtml(p.id)}" ${sw.switching ? "disabled" : ""}>
+          <div class="model-btn-head">
+            <span>${escapeHtml(p.label)}</span>
+            ${isLoaded ? `<span class="loaded-tag">LOADED</span>` : ""}
+          </div>
+          <div class="model-btn-sub">${escapeHtml(p.description)}</div>
+        </button>`;
+      }).join("");
+
+      $("llmPresets").querySelectorAll("[data-preset]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const preset = btn.getAttribute("data-preset");
+          setStatus("llmStatus", `Switching AI model to ${preset}…`);
+          try {
+            const res = await api("/api-sdk/llm_switch", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ preset, switch_host: true }),
+            });
+            setStatus("llmStatus", res.message || `Switched to ${res.model}`);
+            loadLLMModels();
+            loadOverview();
+          } catch (err) {
+            setStatus("llmStatus", `Switch error: ${err.message}`, true);
+          }
+        });
+      });
+
+      if (sw.switching) {
+        setStatus("llmStatus", `${sw.message || "Loading model on ae.local…"} (${sw.elapsed_s || 0}s)`);
+        if (!llmPollTimer) {
+          llmPollTimer = setInterval(loadLLMModels, 2500);
+        }
+      } else {
+        if (llmPollTimer) {
+          clearInterval(llmPollTimer);
+          llmPollTimer = null;
+        }
+        if (sw.error) {
+          setStatus("llmStatus", sw.error, true);
+        } else if (sw.message) {
+          setStatus("llmStatus", sw.message);
+        }
+      }
+      renderProfiles(d.router);
+    } catch (err) {
+      setStatus("llmStatus", `LLM probe error: ${err.message}`, true);
+    }
   }
 
   async function loadMemories() {
@@ -563,7 +651,59 @@
     }
   });
 
+  $("btnRefreshLLM").addEventListener("click", loadLLMModels);
+  $("btnSyncAE").addEventListener("click", async () => {
+    setStatus("llmStatus", "Syncing wire-pod to live ae.local model…");
+    try {
+      const res = await api("/api-sdk/llm_switch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sync_ae" }),
+      });
+      setStatus("llmStatus", res.message || `Synced to ${res.model}`);
+      loadLLMModels();
+      loadOverview();
+    } catch (err) {
+      setStatus("llmStatus", `Sync error: ${err.message}`, true);
+    }
+  });
+  $("btnSaveProfiles").addEventListener("click", async () => {
+    setStatus("llmStatus", "Saving reasoning effort profiles…");
+    try {
+      const cur = await api("/api-sdk/agent_config");
+      cur.profiles.fast.reasoning_effort = $("profFast").value;
+      cur.profiles.deep.reasoning_effort = $("profDeep").value;
+      cur.profiles.vision.reasoning_effort = $("profVision").value;
+      await api("/api-sdk/agent_config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cur),
+      });
+      setStatus("llmStatus", `Saved reasoning efforts: fast=${$("profFast").value}, deep=${$("profDeep").value}, vision=${$("profVision").value}`);
+    } catch (err) {
+      setStatus("llmStatus", `Profile error: ${err.message}`, true);
+    }
+  });
+  $("btnApplyCustomLLM").addEventListener("click", async () => {
+    const endpoint = $("customLLMEndpoint").value.trim();
+    const model = $("customLLMModel").value.trim();
+    if (!model) return;
+    setStatus("llmStatus", `Applying custom model ${model}…`);
+    try {
+      const res = await api("/api-sdk/llm_switch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint, model }),
+      });
+      setStatus("llmStatus", res.message || `Updated model to ${model}`);
+      loadLLMModels();
+      loadOverview();
+    } catch (err) {
+      setStatus("llmStatus", `Custom model error: ${err.message}`, true);
+    }
+  });
+
   // Initial load + periodic refresh
-  loadOverview().then(() => { loadMemories(); loadHAEntities(); });
+  loadOverview().then(() => { loadMemories(); loadHAEntities(); loadLLMModels(); });
   setInterval(loadOverview, 12000);
 })();

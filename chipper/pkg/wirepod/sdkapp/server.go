@@ -99,6 +99,14 @@ func SdkapiHandler(w http.ResponseWriter, r *http.Request) {
 		handleHAWebhook(w, r)
 		return
 	}
+	if r.URL.Path == "/api-sdk/llm_models" {
+		handleLLMModels(w, r)
+		return
+	}
+	if r.URL.Path == "/api-sdk/llm_switch" {
+		handleLLMSwitch(w, r)
+		return
+	}
 	robotObj, err := getRobot(r.FormValue("serial"))
 	if err != nil {
 		fmt.Fprint(w, "error: "+err.Error())

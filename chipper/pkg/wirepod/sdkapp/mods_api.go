@@ -272,6 +272,11 @@ func handleModsOverview(w http.ResponseWriter, r *http.Request) {
 	overview["tts_config"] = ttsCfg
 	overview["agent_config"] = wirepod_ttr.GetAgentRouterConfig()
 	overview["home_assistant"] = wirepod_ttr.GetHomeAssistantConfigRedacted()
+	know := vars.Config().Knowledge
+	overview["active_llm"] = map[string]any{
+		"endpoint": know.Endpoint,
+		"model":    know.Model,
+	}
 	memories := wirepod_ttr.ListMemoryFacts(serial, "")
 	overview["memory_count"] = len(memories)
 	if st, err := os.Stat(wirepod_ttr.LastVisionImagePath()); err == nil && st.Size() > 0 {
