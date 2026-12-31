@@ -56,16 +56,18 @@ func DescribeImageWithProfile(
 	if maxTokens <= 0 {
 		maxTokens = 512
 	}
+	// Leave Temperature at 0 when unset so server-side sampling defaults apply.
 	temp := profile.Temperature
-	if temp <= 0 {
-		temp = 0.5
+	if temp < 0 {
+		temp = 0
 	}
+	effort := NormalizeReasoningEffort(profile.ReasoningEffort)
 
 	req := openai.ChatCompletionRequest{
 		Model:               model,
 		MaxCompletionTokens: maxTokens,
 		Temperature:         temp,
-		ReasoningEffort:     profile.ReasoningEffort,
+		ReasoningEffort:     effort,
 		Messages: []openai.ChatCompletionMessage{
 			{
 				Role:    openai.ChatMessageRoleSystem,

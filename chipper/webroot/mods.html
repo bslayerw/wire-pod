@@ -249,42 +249,28 @@
         <h2><i class="fa-solid fa-microchip"></i> AI Brain &amp; Model Switcher</h2>
         <div class="inline-controls">
           <button class="btn btn-sm" id="btnSyncAE" title="Match wire-pod to whatever Splash is currently serving on ae.local"><i class="fa-solid fa-arrows-rotate"></i> Sync to ae.local</button>
+          <button class="btn btn-sm btn-danger" id="btnResetLLMDefaults" title="Reset custom endpoint and reasoning profiles back to ae.local server defaults"><i class="fa-solid fa-rotate-left"></i> Reset to Server Defaults</button>
           <button class="btn btn-sm" id="btnRefreshLLM"><i class="fa-solid fa-rotate"></i> Probe Hosts</button>
         </div>
       </div>
       <div class="host-row" id="llmHosts"></div>
-      <div class="subhead">One-Click Model Presets</div>
+      <div class="subhead">One-Click Model Presets (Auto-Applies Optimal Efforts &amp; Server Sampling)</div>
       <div class="model-grid" id="llmPresets"></div>
       <div class="status-line" id="llmStatus"></div>
       <hr class="sep" />
-      <div class="subhead">Reasoning Effort Profiles &amp; Custom Endpoint</div>
+      <div class="subhead">Reasoning Effort Profiles &amp; Custom Endpoint <span class="muted" id="llmSamplingNote"></span></div>
       <div class="profile-edit-row">
         <div class="field">
           <label for="profFast">Fast Reasoning</label>
-          <select id="profFast">
-            <option value="none">none</option>
-            <option value="low" selected>low</option>
-            <option value="medium">medium</option>
-            <option value="high">high</option>
-          </select>
+          <select id="profFast"></select>
         </div>
         <div class="field">
           <label for="profDeep">Deep Reasoning</label>
-          <select id="profDeep">
-            <option value="low">low</option>
-            <option value="medium">medium</option>
-            <option value="high" selected>high</option>
-            <option value="xhigh">xhigh</option>
-          </select>
+          <select id="profDeep"></select>
         </div>
         <div class="field">
           <label for="profVision">Vision Reasoning</label>
-          <select id="profVision">
-            <option value="none">none</option>
-            <option value="low" selected>low</option>
-            <option value="medium">medium</option>
-            <option value="high">high</option>
-          </select>
+          <select id="profVision"></select>
         </div>
         <div class="field" style="justify-content:flex-end;">
           <label>&nbsp;</label>

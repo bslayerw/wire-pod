@@ -147,16 +147,28 @@
 
   let llmPollTimer = null;
 
-  function renderProfiles(cfg) {
+  function populateEffortSelect(sel, efforts, currentVal) {
+    if (!sel) return;
+    const list = (efforts && efforts.length) ? efforts : ["server", "none", "low", "medium", "high", "xhigh", "max"];
+    const norm = (!currentVal || currentVal === "default") ? "server" : currentVal;
+    const opts = list.includes(norm) ? list : [...list, norm];
+    sel.innerHTML = opts.map((e) => {
+      const label = e === "server" ? "server (default)" : e;
+      return `<option value="${escapeHtml(e)}">${escapeHtml(label)}</option>`;
+    }).join("");
+    sel.value = norm;
+  }
+
+  function renderProfiles(cfg, supportedEfforts) {
     if (!cfg || !cfg.profiles) return;
     if (cfg.profiles.fast && document.activeElement !== $("profFast")) {
-      $("profFast").value = cfg.profiles.fast.reasoning_effort || "low";
+      populateEffortSelect($("profFast"), supportedEfforts, cfg.profiles.fast.reasoning_effort);
     }
     if (cfg.profiles.deep && document.activeElement !== $("profDeep")) {
-      $("profDeep").value = cfg.profiles.deep.reasoning_effort || "high";
+      populateEffortSelect($("profDeep"), supportedEfforts, cfg.profiles.deep.reasoning_effort);
     }
     if (cfg.profiles.vision && document.activeElement !== $("profVision")) {
-      $("profVision").value = cfg.profiles.vision.reasoning_effort || "low";
+      populateEffortSelect($("profVision"), supportedEfforts, cfg.profiles.vision.reasoning_effort);
     }
   }
 
@@ -237,7 +249,14 @@
           setStatus("llmStatus", sw.message);
         }
       }
-      renderProfiles(d.router);
+      const activePresetObj = presets.find((p) => p.id === active.preset);
+      const supportedEfforts = activePresetObj ? activePresetObj.supported_efforts : null;
+      if ($("llmSamplingNote")) {
+        $("llmSamplingNote").textContent = activePresetObj && activePresetObj.server_sampling
+          ? `· Server defaults: ${activePresetObj.server_sampling}`
+          : "";
+      }
+      renderProfiles(d.router, supportedEfforts);
     } catch (err) {
       setStatus("llmStatus", `LLM probe error: ${err.message}`, true);
     }
@@ -667,19 +686,38 @@
       setStatus("llmStatus", `Sync error: ${err.message}`, true);
     }
   });
+  $("btnResetLLMDefaults").addEventListener("click", async () => {
+    setStatus("llmStatus", "Resetting endpoint & reasoning profiles to ae.local server defaults…");
+    try {
+      const res = await api("/api-sdk/llm_switch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reset_defaults" }),
+      });
+      setStatus("llmStatus", res.message || "Reset to server defaults");
+      loadLLMModels();
+      loadOverview();
+    } catch (err) {
+      setStatus("llmStatus", `Reset error: ${err.message}`, true);
+    }
+  });
   $("btnSaveProfiles").addEventListener("click", async () => {
     setStatus("llmStatus", "Saving reasoning effort profiles…");
     try {
       const cur = await api("/api-sdk/agent_config");
-      cur.profiles.fast.reasoning_effort = $("profFast").value;
-      cur.profiles.deep.reasoning_effort = $("profDeep").value;
-      cur.profiles.vision.reasoning_effort = $("profVision").value;
+      const norm = (v) => (v === "server" ? "" : v);
+      cur.profiles.fast.reasoning_effort = norm($("profFast").value);
+      cur.profiles.deep.reasoning_effort = norm($("profDeep").value);
+      cur.profiles.vision.reasoning_effort = norm($("profVision").value);
+      cur.profiles.fast.temperature = 0;
+      cur.profiles.deep.temperature = 0;
+      cur.profiles.vision.temperature = 0;
       await api("/api-sdk/agent_config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(cur),
       });
-      setStatus("llmStatus", `Saved reasoning efforts: fast=${$("profFast").value}, deep=${$("profDeep").value}, vision=${$("profVision").value}`);
+      setStatus("llmStatus", `Saved reasoning efforts: fast=${$("profFast").value}, deep=${$("profDeep").value}, vision=${$("profVision").value} (server sampling active)`);
     } catch (err) {
       setStatus("llmStatus", `Profile error: ${err.message}`, true);
     }

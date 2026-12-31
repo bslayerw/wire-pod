@@ -39,4 +39,17 @@ func TestFindLLMPresetAndProbeModels(t *testing.T) {
 	if pref != "mistral-5-nano" {
 		t.Fatalf("expected preferred model mistral-5-nano, got %q", pref)
 	}
+
+	nano, ok := findLLMPreset("nano")
+	if !ok {
+		t.Fatalf("nano preset missing")
+	}
+	for _, e := range nano.SupportedEfforts {
+		if e == "none" || e == "medium" {
+			t.Fatalf("mistral-5-nano must not advertise unsupported effort %q", e)
+		}
+	}
+	if nano.OptimalFast != "low" || nano.OptimalDeep != "high" {
+		t.Fatalf("unexpected nano optimal efforts: fast=%q deep=%q", nano.OptimalFast, nano.OptimalDeep)
+	}
 }

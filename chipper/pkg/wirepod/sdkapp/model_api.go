@@ -17,55 +17,80 @@ import (
 )
 
 type llmPreset struct {
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	Description string `json:"description"`
-	Host        string `json:"host"`
-	Endpoint    string `json:"endpoint"`
-	Model       string `json:"model"`
-	AEChoice    string `json:"ae_choice,omitempty"`
-	Vision      bool   `json:"vision"`
+	ID               string   `json:"id"`
+	Label            string   `json:"label"`
+	Description      string   `json:"description"`
+	Host             string   `json:"host"`
+	Endpoint         string   `json:"endpoint"`
+	Model            string   `json:"model"`
+	AEChoice         string   `json:"ae_choice,omitempty"`
+	Vision           bool     `json:"vision"`
+	SupportedEfforts []string `json:"supported_efforts"`
+	OptimalFast      string   `json:"optimal_fast"`
+	OptimalDeep      string   `json:"optimal_deep"`
+	OptimalVision    string   `json:"optimal_vision"`
+	ServerSampling   string   `json:"server_sampling"`
 }
 
 var builtinLLMPresets = []llmPreset{
 	{
-		ID:          "qwen4",
-		Label:       "Qwen4 35B A3B",
-		Description: "ae.local Splash · fast tools + vision (low/high/xhigh)",
-		Host:        "ae.local",
-		Endpoint:    "http://ae.local:8000/v1",
-		Model:       "qwen4-35b-a3b",
-		AEChoice:    "qwen4",
-		Vision:      true,
+		ID:               "qwen4",
+		Label:            "Qwen4 35B A3B",
+		Description:      "ae.local Splash · fast tools + vision",
+		Host:             "ae.local",
+		Endpoint:         "http://ae.local:8000/v1",
+		Model:            "qwen4-35b-a3b",
+		AEChoice:         "qwen4",
+		Vision:           true,
+		SupportedEfforts: []string{"server", "none", "low", "high", "xhigh"},
+		OptimalFast:      "low",
+		OptimalDeep:      "high",
+		OptimalVision:    "low",
+		ServerSampling:   "temp=1.0, top_p=0.95, top_k=20, default_effort=high",
 	},
 	{
-		ID:          "muse",
-		Label:       "Muse Glimmer 1.5 30B",
-		Description: "ae.local Splash · expressive chat + vision (low/medium/high)",
-		Host:        "ae.local",
-		Endpoint:    "http://ae.local:8000/v1",
-		Model:       "muse-glimmer-1.5-30b",
-		AEChoice:    "muse",
-		Vision:      true,
+		ID:               "muse",
+		Label:            "Muse Glimmer 1.5 30B",
+		Description:      "ae.local Splash · expressive chat + vision",
+		Host:             "ae.local",
+		Endpoint:         "http://ae.local:8000/v1",
+		Model:            "muse-glimmer-1.5-30b",
+		AEChoice:         "muse",
+		Vision:           true,
+		SupportedEfforts: []string{"server", "none", "low", "medium", "high", "xhigh"},
+		OptimalFast:      "low",
+		OptimalDeep:      "high",
+		OptimalVision:    "low",
+		ServerSampling:   "temp=1.0, top_p=0.95, top_k=64, default_effort=high",
 	},
 	{
-		ID:          "nano",
-		Label:       "Mistral 5 Nano",
-		Description: "ae.local Splash · 95B-A7B deep reasoning + vision",
-		Host:        "ae.local",
-		Endpoint:    "http://ae.local:8000/v1",
-		Model:       "mistral-5-nano",
-		AEChoice:    "nano",
-		Vision:      true,
+		ID:               "nano",
+		Label:            "Mistral 5 Nano",
+		Description:      "ae.local Splash · 95B-A7B heavy reasoning + vision",
+		Host:             "ae.local",
+		Endpoint:         "http://ae.local:8000/v1",
+		Model:            "mistral-5-nano",
+		AEChoice:         "nano",
+		Vision:           true,
+		SupportedEfforts: []string{"server", "low", "high", "max"},
+		OptimalFast:      "low",
+		OptimalDeep:      "high",
+		OptimalVision:    "low",
+		ServerSampling:   "temp=1.0, top_p=1.0, min_p=0.005, default_effort=high",
 	},
 	{
-		ID:          "puppetmaster-qwen4",
-		Label:       "Qwen4 35B Uncensored",
-		Description: "puppetmaster.local llama.cpp · instant switch (no reload)",
-		Host:        "puppetmaster.local",
-		Endpoint:    "http://puppetmaster.local:8000/v1",
-		Model:       "qwen4-35b-a3b-uncensored",
-		Vision:      true,
+		ID:               "puppetmaster-qwen4",
+		Label:            "Qwen4 35B Uncensored",
+		Description:      "puppetmaster.local llama.cpp · instant switch (no reload)",
+		Host:             "puppetmaster.local",
+		Endpoint:         "http://puppetmaster.local:8000/v1",
+		Model:            "qwen4-35b-a3b-uncensored",
+		Vision:           true,
+		SupportedEfforts: []string{"server", "none", "low", "high"},
+		OptimalFast:      "",
+		OptimalDeep:      "",
+		OptimalVision:    "",
+		ServerSampling:   "llama.cpp server defaults",
 	},
 }
 
@@ -150,6 +175,26 @@ func findLLMPreset(idOrModel string) (llmPreset, bool) {
 		}
 	}
 	return llmPreset{}, false
+}
+
+func applyPresetOptimalProfiles(preset llmPreset) {
+	cur := wirepod_ttr.GetAgentRouterConfig()
+	setProf := func(name, effort string, maxTok int) {
+		p := cur.Profiles[name]
+		p.Name = name
+		p.Endpoint = ""
+		p.Model = ""
+		p.Temperature = 0 // Defer to server-side --sampling-default
+		p.ReasoningEffort = wirepod_ttr.NormalizeReasoningEffort(effort)
+		if p.MaxTokens <= 0 {
+			p.MaxTokens = maxTok
+		}
+		cur.Profiles[name] = p
+	}
+	setProf("fast", preset.OptimalFast, 512)
+	setProf("deep", preset.OptimalDeep, 1536)
+	setProf("vision", preset.OptimalVision, 512)
+	_, _ = wirepod_ttr.SetAgentRouterConfig(cur)
 }
 
 func applyWirePodActiveLLM(endpoint, model, profile string) {
@@ -360,6 +405,27 @@ func handleLLMSwitch(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 
+	// Reset custom endpoint, model, sampling, and reasoning profiles back to ae.local server defaults.
+	if strings.EqualFold(strings.TrimSpace(req.Action), "reset_defaults") {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		_, pref, err := probeOpenAIModels(ctx, "http://ae.local:8000/v1")
+		model := pref
+		if err != nil || model == "" {
+			model = "qwen4-35b-a3b"
+		}
+		applyWirePodActiveLLM("http://ae.local:8000/v1", model, "all")
+		routerCfg, _ := wirepod_ttr.ResetAgentRouterToServerDefaults()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":   "ready",
+			"endpoint": "http://ae.local:8000/v1",
+			"model":    model,
+			"router":   routerCfg,
+			"message":  fmt.Sprintf("Reset to ae.local server defaults (%s · server sampling & default reasoning)", model),
+		})
+		return
+	}
+
 	// Quick sync to whatever ae.local is currently serving (e.g., after `pictl use ...`)
 	if strings.EqualFold(strings.TrimSpace(req.Action), "sync_ae") {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -371,11 +437,14 @@ func handleLLMSwitch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		applyWirePodActiveLLM("http://ae.local:8000/v1", pref, req.Profile)
+		if preset, ok := findLLMPreset(pref); ok && (req.Profile == "" || req.Profile == "all") {
+			applyPresetOptimalProfiles(preset)
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"status":   "ready",
 			"endpoint": "http://ae.local:8000/v1",
 			"model":    pref,
-			"message":  "Synced wire-pod to live ae.local model: " + pref,
+			"message":  "Synced wire-pod to live ae.local model with optimal defaults: " + pref,
 		})
 		return
 	}
@@ -387,6 +456,9 @@ func handleLLMSwitch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		applyWirePodActiveLLM(preset.Endpoint, preset.Model, req.Profile)
+		if req.Profile == "" || req.Profile == "all" {
+			applyPresetOptimalProfiles(preset)
+		}
 
 		switchHost := true
 		if req.SwitchHost != nil {

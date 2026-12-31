@@ -57,19 +57,19 @@ func defaultRouterConfig() AgentRouterConfig {
 			"fast": {
 				Name:            "fast",
 				ReasoningEffort: "low",
-				Temperature:     0.7,
+				Temperature:     0,
 				MaxTokens:       512,
 			},
 			"deep": {
 				Name:            "deep",
 				ReasoningEffort: "high",
-				Temperature:     0.6,
+				Temperature:     0,
 				MaxTokens:       1536,
 			},
 			"vision": {
 				Name:            "vision",
 				ReasoningEffort: "low",
-				Temperature:     0.5,
+				Temperature:     0,
 				MaxTokens:       512,
 			},
 		},
@@ -155,6 +155,50 @@ func GetAgentRouterConfigLocked() AgentRouterConfig {
 		cp.Profiles[k] = v
 	}
 	return cp
+}
+
+// NormalizeReasoningEffort maps UI sentinel values ("server", "default") to "" so
+// OpenAI-compatible servers (e.g. Splash on ae.local) apply their own configured default.
+func NormalizeReasoningEffort(effort string) string {
+	e := strings.ToLower(strings.TrimSpace(effort))
+	if e == "" || e == "server" || e == "default" {
+		return ""
+	}
+	return e
+}
+
+// ResetAgentRouterToServerDefaults clears custom per-profile endpoints, models, sampling overrides,
+// and reasoning_effort overrides so the active LLM server's native defaults apply.
+func ResetAgentRouterToServerDefaults() (AgentRouterConfig, error) {
+	routerMu.Lock()
+	defer routerMu.Unlock()
+	loadRouterConfigLocked()
+	next := defaultRouterConfig()
+	next.Profiles = map[string]ModelProfile{
+		"fast": {
+			Name:            "fast",
+			ReasoningEffort: "",
+			Temperature:     0,
+			MaxTokens:       512,
+		},
+		"deep": {
+			Name:            "deep",
+			ReasoningEffort: "",
+			Temperature:     0,
+			MaxTokens:       1536,
+		},
+		"vision": {
+			Name:            "vision",
+			ReasoningEffort: "",
+			Temperature:     0,
+			MaxTokens:       512,
+		},
+	}
+	routerCfg = next
+	if raw, err := json.MarshalIndent(routerCfg, "", "  "); err == nil {
+		_ = vars.WriteFileAtomic(agentRouterFilename, raw, 0600)
+	}
+	return GetAgentRouterConfigLocked(), nil
 }
 
 // SelectModelProfile chooses the best ModelProfile for a prompt, optional explicit override, and vision flag.

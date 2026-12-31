@@ -85,7 +85,7 @@ func RunEmbodiedAgent(
 	return RunEmbodiedAgentWithProfile(ctx, client, model, ModelProfile{
 		Name:            "fast",
 		ReasoningEffort: "low",
-		Temperature:     0.7,
+		Temperature:     0,
 		MaxTokens:       1024,
 	}, esn, prompt, isKG, ctrl, tools)
 }
@@ -143,10 +143,13 @@ func RunEmbodiedAgentWithProfile(
 	if maxTokens <= 0 {
 		maxTokens = 1024
 	}
+	// Leave Temperature at 0 when unset so server-side sampling defaults (e.g. Splash --sampling-default) apply.
 	temp := profile.Temperature
-	if temp <= 0 {
-		temp = 0.7
+	if temp < 0 {
+		temp = 0
 	}
+	effort := NormalizeReasoningEffort(profile.ReasoningEffort)
+	res.ReasoningEffort = effort
 
 	var finalText string
 	for turn := 1; turn <= agentMaxToolTurns+1; turn++ {
@@ -161,7 +164,7 @@ func RunEmbodiedAgentWithProfile(
 			Messages:            messages,
 			MaxCompletionTokens: maxTokens,
 			Temperature:         temp,
-			ReasoningEffort:     profile.ReasoningEffort,
+			ReasoningEffort:     effort,
 		}
 		if turn <= agentMaxToolTurns && len(toolDefs) > 0 {
 			req.Tools = toolDefs
